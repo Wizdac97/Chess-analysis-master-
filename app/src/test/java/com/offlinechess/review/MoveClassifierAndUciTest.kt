@@ -28,6 +28,13 @@ class MoveClassifierAndUciTest {
 
         assertNull(UciProtocolParser.parseInfoLine("info string NNUE loaded", PieceColor.WHITE))
         assertNull(UciProtocolParser.parseInfoLine("info depth 10 score cp 50 lowerbound pv e2e4", PieceColor.WHITE))
+        assertNull(UciProtocolParser.parseInfoLine("info depth 12 seldepth 20 multipv 3 score cp -18 upperbound wdl 8 957 35 nodes 90604 nps 302013 hashfull 22 tbhits 0 time 300 pv c8g4 f1e2", PieceColor.BLACK))
+
+        val sf19Line = UciProtocolParser.parseInfoLine("info depth 12 seldepth 20 multipv 1 score cp 2 wdl 18 966 16 nodes 90604 nps 302013 hashfull 22 tbhits 0 time 300 pv d8d5 b1c3", PieceColor.BLACK)!!
+        assertEquals(12, sf19Line.depth)
+        assertEquals(-2, sf19Line.scoreCpWhite)
+        assertEquals("d8d5", sf19Line.bestMoveUci)
+
         assertEquals("e2e4", UciProtocolParser.parseBestMove("bestmove e2e4 ponder e7e5"))
     }
 
