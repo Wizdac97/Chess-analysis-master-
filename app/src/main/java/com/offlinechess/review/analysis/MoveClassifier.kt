@@ -10,9 +10,10 @@ import kotlin.math.abs
 import kotlin.math.exp
 
 /**
- * Classifies chess moves using Chess.com-style Expected Points (win probability) loss,
- * MultiPV "only-move" sharpness detection (Great !), Static Exchange Evaluation sacrifice
- * verification (Brilliant !!), ECO opening book matching (Book), and missed-win checks (Miss).
+ * Classifies chess moves strictly following Stockfish's evaluation and best-move choice:
+ * - BEST / GREAT / BRILLIANT strictly require matching Stockfish's top engine choice (or immediate checkmate)
+ * - Inaccuracies, Mistakes, Misses, and Blunders follow Expected Points (win probability) loss
+ *   between Stockfish's evaluation before the move (pv1) and after the move.
  */
 object MoveClassifier {
 
@@ -55,14 +56,13 @@ object MoveClassifier {
         val positionAfter = positionBefore.applyMove(move)
         val uci = move.toUci()
 
-        // Terminal immediate checkmate/stalemate handling
         val legalAfter = positionAfter.legalMoves()
         val isCheckmateAfter = legalAfter.isEmpty() && positionAfter.isInCheck(positionAfter.sideToMove)
         val isStalemateAfter = legalAfter.isEmpty() && !positionAfter.isInCheck(positionAfter.sideToMove)
 
         val cpWhiteBefore = evalBefore?.scoreCpWhite
         val mateWhiteBefore = evalBefore?.mateWhite
-        val wpBefore = if (evalBefore != null) {
+        val wpBefore = if (evalBefore != null && evalBefore.lines.isNotEmpty()) {
             expectedPointsFromWhiteScore(cpWhiteBefore, mateWhiteBefore, mover)
         } else {
             0.5
@@ -82,7 +82,9 @@ object MoveClassifier {
         val wpAfter = when {
             isCheckmateAfter -> 1.0
             isStalemateAfter -> 0.5
-            evalAfter != null -> expectedPointsFromWhiteScore(cpWhiteAfter, mateWhiteAfter, mover)
+            evalAfter != null && evalAfter.lines.isNotEmpty() -> {
+                expectedPointsFromWhiteScore(cpWhiteAfter, mateWhiteAfter, mover)
+            }
             else -> wpBefore
         }
 
@@ -91,12 +93,15 @@ object MoveClassifier {
         val bestSan = bestMoveObj?.let { positionBefore.moveToSan(it) } ?: bestUci
         val playedEngineBest = bestUci != null && bestUci == uci
 
+        val cpBeforeMover = (cpWhiteBefore ?: 0) * mover.sign
+        val cpAfterMover = (cpWhiteAfter ?: 0) * mover.sign
+
         val rawLoss = (wpBefore - wpAfter).coerceAtLeast(0.0)
         val epLoss = if (playedEngineBest) 0.0 else rawLoss
         val evalDepth = maxOf(evalBefore?.depth ?: 0, evalAfter?.depth ?: 0)
 
-        // 1. Opening book check (unless move loses significant material immediately)
-        if (isBookMove && epLoss <= 0.07) {
+        // Strict Book check: only classify as Book when Stockfish agrees it is sound (epLoss <= 0.035)
+        if (isBookMove && (playedEngineBest || epLoss <= 0.035)) {
             return MoveEvaluationResult(
                 ply = ply,
                 san = san,
@@ -117,15 +122,17 @@ object MoveClassifier {
         }
 
         val sacrificeCp = detectSacrificeValue(positionBefore, positionAfter, move, mover)
-        val cpBeforeMover = (cpWhiteBefore ?: 0) * mover.sign
         val mateBeforeMover = mateWhiteBefore?.times(mover.sign)
         val mateAfterMover = mateWhiteAfter?.times(mover.sign)
 
-        // 2. Brilliant (!!) check: real piece sacrifice that is best/near-best and keeps a strong game
-        val isMateSacrifice = sacrificeCp >= 300 && mateAfterMover != null && mateAfterMover in 1..4
-        val isSoundPositionalOrTacticalSacrifice = sacrificeCp >= 115 &&
-            (playedEngineBest || epLoss <= 0.025) &&
-            wpAfter >= 0.42 &&
+        // Strict Brilliant (!!): must match Stockfish's top choice (or immediate checkmate) AND be a genuine sacrifice
+        val isMateSacrifice = (playedEngineBest || isCheckmateAfter) &&
+            sacrificeCp >= 300 &&
+            mateAfterMover != null &&
+            mateAfterMover in 1..4
+        val isSoundSacrifice = playedEngineBest &&
+            sacrificeCp >= 115 &&
+            wpAfter >= 0.45 &&
             (wpBefore < 0.96 || cpBeforeMover < 650)
 
         val secondLine = evalBefore?.secondLine
@@ -139,33 +146,40 @@ object MoveClassifier {
                 (positionBefore.pieceAt(move.from)?.type?.materialValue ?: 0) - 30)
 
         val classification = when {
-            isMateSacrifice || isSoundPositionalOrTacticalSacrifice -> {
+            isMateSacrifice || isSoundSacrifice -> {
                 MoveClassification.BRILLIANT
             }
-            (playedEngineBest || epLoss <= 0.008) &&
+            // Strict Great (!): must be Stockfish's #1 move when #2 loses >= 12% expected points
+            playedEngineBest &&
                 legalBeforeCount >= 3 &&
                 secondLine != null &&
                 topMoveGap >= 0.12 &&
-                (!isRoutineRecapture || topMoveGap >= 0.28) &&
+                (!isRoutineRecapture || topMoveGap >= 0.25) &&
                 wpAfter >= 0.35 -> {
                 MoveClassification.GREAT
             }
-            playedEngineBest || epLoss <= 0.006 -> {
+            // Strict Best (★): strictly follows Stockfish's #1 best move (or immediate checkmate)
+            playedEngineBest || isCheckmateAfter -> {
                 MoveClassification.BEST
             }
-            // Missed win / missed decisive tactic while keeping roughly equal or better
-            ((mateBeforeMover != null && mateBeforeMover > 0 && mateAfterMover == null && wpAfter >= 0.42) ||
-                (wpBefore >= 0.78 && wpAfter in 0.43..0.62 && epLoss >= 0.18)) -> {
+            // Missed a forced mate or clear tactical refutation while staying roughly equal
+            ((mateBeforeMover != null && mateBeforeMover in 1..6 && mateAfterMover == null && wpAfter >= 0.48) ||
+                (wpBefore >= 0.80 && wpAfter in 0.45..0.60 && topMoveGap >= 0.15)) -> {
                 MoveClassification.MISS
             }
-            // Walking into a forced mate or blundering massive expected points
-            (mateAfterMover != null && mateAfterMover < 0 && (mateBeforeMover == null || mateBeforeMover > 0 || abs(mateBeforeMover) > abs(mateAfterMover) + 2)) -> {
+            // Walking into a forced mate or worsening an existing mate against
+            (mateAfterMover != null && mateAfterMover < 0 &&
+                (mateBeforeMover == null || mateBeforeMover > 0 || abs(mateBeforeMover) > abs(mateAfterMover) + 2)) -> {
                 MoveClassification.BLUNDER
             }
-            epLoss <= 0.022 -> MoveClassification.EXCELLENT
-            epLoss <= 0.052 -> MoveClassification.GOOD
-            epLoss <= 0.105 -> MoveClassification.INACCURACY
-            epLoss <= 0.205 -> MoveClassification.MISTAKE
+            // Missing a forced mate and losing the advantage
+            (mateBeforeMover != null && mateBeforeMover > 0 && mateAfterMover == null && cpAfterMover < 100) -> {
+                if (cpAfterMover < -50) MoveClassification.BLUNDER else MoveClassification.MISTAKE
+            }
+            epLoss <= 0.020 -> MoveClassification.EXCELLENT
+            epLoss <= 0.050 -> MoveClassification.GOOD
+            epLoss <= 0.100 -> MoveClassification.INACCURACY
+            epLoss <= 0.200 -> MoveClassification.MISTAKE
             else -> MoveClassification.BLUNDER
         }
 
@@ -219,7 +233,6 @@ object MoveClassifier {
             }
         }
 
-        // Check if moving this piece away left another friendly non-pawn piece hanging
         for (sq in 0..63) {
             if (sq == move.from || sq == move.to) continue
             val pAfter = after.pieceAt(sq) ?: continue
@@ -286,29 +299,29 @@ object MoveClassifier {
             else -> ""
         }
         val evalSuffix = if (evalTag.isNotEmpty()) " ($evalTag)" else ""
-        val altHint = if (!playedBest && !bestSan.isNullOrBlank()) " Best was $bestSan." else ""
+        val altHint = if (!playedBest && !bestSan.isNullOrBlank()) " Engine best was $bestSan." else ""
 
         return when (classification) {
             MoveClassification.BRILLIANT ->
-                "$san!! is Brilliant — sacrifices material (~${"%.1f".format(sacrificeCp / 100.0)} pawns) to seize the initiative$evalSuffix."
+                "$san!! is Brilliant — engine top choice sacrificing ~${"%.1f".format(sacrificeCp / 100.0)} pawns$evalSuffix."
             MoveClassification.GREAT ->
-                "$san! is a Great move — the critical only move that transforms or saves the position$evalSuffix."
+                "$san! is a Great move — the critical engine move in a sharp position$evalSuffix."
             MoveClassification.BEST ->
-                "$san is the engine's top choice$evalSuffix."
+                "$san is the engine's best move$evalSuffix."
             MoveClassification.EXCELLENT ->
-                "$san is an Excellent move, nearly matching the best line$evalSuffix."
+                "$san is an Excellent move$evalSuffix.$altHint"
             MoveClassification.GOOD ->
-                "$san is a solid, playable move$evalSuffix.$altHint"
+                "$san is a Good playable move$evalSuffix.$altHint"
             MoveClassification.BOOK ->
-                "$san is a standard opening book move."
+                "$san is an opening book move."
             MoveClassification.INACCURACY ->
-                "$san?! is an Inaccuracy — slightly weakens your edge$evalSuffix.$altHint"
+                "$san?! is an Inaccuracy$evalSuffix.$altHint"
             MoveClassification.MISTAKE ->
-                "$san? is a Mistake — loses significant winning chances$evalSuffix.$altHint"
+                "$san? is a Mistake$evalSuffix.$altHint"
             MoveClassification.MISS ->
-                "$san is a Missed Win — overlooks a decisive continuation$evalSuffix.$altHint"
+                "$san is a Missed Win$evalSuffix.$altHint"
             MoveClassification.BLUNDER ->
-                "$san?? is a Blunder — drastically shifts the evaluation$evalSuffix.$altHint"
+                "$san?? is a Blunder$evalSuffix.$altHint"
         }
     }
 }

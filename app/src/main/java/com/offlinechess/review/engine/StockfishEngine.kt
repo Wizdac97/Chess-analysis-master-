@@ -26,8 +26,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Manages the locally packaged Stockfish UCI engine binary as an out-of-process subprocess.
- * Uses a dedicated non-blocking stop executor paired with search generation tokens so
- * cancelling an ongoing search immediately wakes up blocked stdout reads without deadlocking.
+ * Uses MultiPV=2 for consistent search depth and a dedicated non-blocking stop executor
+ * so rapid board navigation cancels prior searches cleanly without eval jitter.
  */
 class StockfishEngine(private val context: Context) {
 
@@ -98,14 +98,14 @@ class StockfishEngine(private val context: Context) {
 
     fun analyzePositionStream(
         fen: String,
-        targetDepth: Int = 16,
-        moveTimeMs: Long = 1200L,
-        multiPv: Int = 3
+        targetDepth: Int = 15,
+        moveTimeMs: Long = 700L,
+        multiPv: Int = 2,
+        minStreamDepth: Int = 6
     ): Flow<PositionEvaluation> = flow {
         val binary = locateBinary() ?: return@flow
         val sideToMove = ChessPosition.fromFen(fen).sideToMove
 
-        // Immediately interrupt any older search blocked on readLine() before waiting on mutex
         interruptActiveSearchAsync()
 
         mutex.withLock {
@@ -116,16 +116,6 @@ class StockfishEngine(private val context: Context) {
             var highestDepth = 0
             var bestMove: String? = null
             val myId = searchSequence.incrementAndGet()
-
-            emit(
-                PositionEvaluation(
-                    fen = fen,
-                    depth = 0,
-                    lines = emptyList(),
-                    isSearching = true,
-                    engineName = engineName
-                )
-            )
 
             activeSearchId.set(myId)
             val cancelHook = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
@@ -161,12 +151,14 @@ class StockfishEngine(private val context: Context) {
                             if (parsed.depth > highestDepth) {
                                 highestDepth = parsed.depth
                             }
-                            if (parsed.multiPvIndex == 1 || linesByPv.size >= multiPv) {
+                            // Wait for depth >= minStreamDepth so shallow 1-5 ply horizon noise doesn't bounce the eval bar
+                            val pv1Depth = linesByPv[1]?.depth ?: 0
+                            if (pv1Depth >= minStreamDepth && parsed.multiPvIndex == 1) {
                                 val sorted = linesByPv.values.sortedBy { it.multiPvIndex }
                                 emit(
                                     PositionEvaluation(
                                         fen = fen,
-                                        depth = highestDepth,
+                                        depth = pv1Depth,
                                         lines = sorted,
                                         bestMoveUci = sorted.firstOrNull()?.bestMoveUci,
                                         isSearching = true,
@@ -181,7 +173,7 @@ class StockfishEngine(private val context: Context) {
                 emit(
                     PositionEvaluation(
                         fen = fen,
-                        depth = highestDepth,
+                        depth = finalLines.firstOrNull()?.depth ?: highestDepth,
                         lines = finalLines,
                         bestMoveUci = bestMove ?: finalLines.firstOrNull()?.bestMoveUci,
                         isSearching = false,
@@ -205,9 +197,9 @@ class StockfishEngine(private val context: Context) {
 
     suspend fun analyzePositionOnce(
         fen: String,
-        targetDepth: Int = 12,
-        moveTimeMs: Long = 160L,
-        multiPv: Int = 3
+        targetDepth: Int = 13,
+        moveTimeMs: Long = 280L,
+        multiPv: Int = 2
     ): PositionEvaluation? = withContext(Dispatchers.IO) {
         val binary = locateBinary() ?: return@withContext null
         val sideToMove = ChessPosition.fromFen(fen).sideToMove
@@ -267,7 +259,7 @@ class StockfishEngine(private val context: Context) {
             val finalLines = linesByPv.values.sortedBy { it.multiPvIndex }
             PositionEvaluation(
                 fen = fen,
-                depth = highestDepth,
+                depth = finalLines.firstOrNull()?.depth ?: highestDepth,
                 lines = finalLines,
                 bestMoveUci = bestMove ?: finalLines.firstOrNull()?.bestMoveUci,
                 isSearching = false,
@@ -364,12 +356,12 @@ class StockfishEngine(private val context: Context) {
         }
 
         val cores = Runtime.getRuntime().availableProcessors()
-        val threads = (cores / 2).coerceIn(1, 4)
+        val threads = (cores / 2).coerceIn(1, 2)
         sendCommandLocked("setoption name Threads value $threads")
         sendCommandLocked("setoption name Hash value 32")
         sendCommandLocked("setoption name UCI_ShowWDL value true")
-        configuredMultiPv = 3
-        sendCommandLocked("setoption name MultiPV value 3")
+        configuredMultiPv = 2
+        sendCommandLocked("setoption name MultiPV value 2")
         sendCommandLocked("isready")
         waitForTokenLocked("readyok")
         isInitialized = true
@@ -404,11 +396,9 @@ class StockfishEngine(private val context: Context) {
     private fun stopAndDrainLocked(expectedId: Long) {
         try {
             val r = reader ?: return
-            // Only emit stop if the async cancellation hook did not already emit it
             if (activeSearchId.compareAndSet(expectedId, 0L)) {
                 sendCommandLocked("stop")
             }
-            // Drain stdout up to bestmove, plus readyok sync guard
             sendCommandLocked("isready")
             while (true) {
                 val line = r.readLine() ?: break

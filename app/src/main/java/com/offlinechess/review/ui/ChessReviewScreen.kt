@@ -1,5 +1,6 @@
 package com.offlinechess.review.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,7 +65,17 @@ fun ChessReviewScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var showSamplesDialog by remember { mutableStateOf(false) }
     var showEngineDialog by remember { mutableStateOf(false) }
-    var showSummaryPanel by remember { mutableStateOf(false) }
+
+    if (state.showReportScreen) {
+        BackHandler { viewModel.closeReportScreen() }
+        GameReportScreen(
+            state = state,
+            onBackToBoard = { viewModel.closeReportScreen() },
+            onRunFullReview = { viewModel.startFullGameReview() },
+            onJumpToMove = { viewModel.jumpToPlyFromReport(it) }
+        )
+        return
+    }
 
     val activeNode = state.moves.getOrNull(state.currentPly - 1)
     val activeEval = if (state.currentPly > 0) state.evaluationsByPly[state.currentPly] else null
@@ -419,19 +430,10 @@ fun ChessReviewScreen(
                         modifier = Modifier.weight(1f)
                     ) { showImportDialog = true }
                     ToggleToolButton(
-                        label = if (showSummaryPanel) "Hide Report" else "Report",
-                        active = showSummaryPanel,
+                        label = "Report",
+                        active = false,
                         modifier = Modifier.weight(1f)
-                    ) { showSummaryPanel = !showSummaryPanel }
-                }
-
-                val summary = state.reviewSummary
-                if ((showSummaryPanel || (!state.isFullReviewRunning && summary != null && summary.analyzedPlies == state.moves.size && state.moves.isNotEmpty())) && summary != null) {
-                    ReviewSummaryCard(
-                        summary = summary,
-                        whiteName = state.whitePlayer,
-                        blackName = state.blackPlayer
-                    )
+                    ) { viewModel.openReportScreen() }
                 }
             }
         }

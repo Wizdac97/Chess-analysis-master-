@@ -154,6 +154,45 @@ class MoveClassifierAndUciTest {
         assertEquals(MoveClassification.EXCELLENT, crushingRes.classification)
     }
 
+    @Test
+    fun nonTopEngineMovesNeverReceiveBestGreatOrBrilliant() {
+        val start = ChessPosition.initial()
+        val d4 = start.sanToMove("d4")!!
+        // Engine prefers e2e4 at +30 cp; playing d2d4 must NOT receive BEST even if evalAfter reads +35 cp
+        val nonBestWithTinyGain = MoveClassifier.classifyMove(
+            ply = 1,
+            positionBefore = start,
+            move = d4,
+            san = "d4",
+            evalBefore = evalWithLines(
+                start.toFen(),
+                line(1, 30, listOf("e2e4")),
+                line(2, 22, listOf("d2d4"))
+            ),
+            evalAfter = evalWithLines(start.applyMove(d4).toFen(), line(1, 35, listOf("d7d5"))),
+            isBookMove = false
+        )
+        assertEquals(MoveClassification.EXCELLENT, nonBestWithTinyGain.classification)
+
+        // Sacrifice that is not the engine's top move must NOT receive BRILLIANT or GREAT
+        val posBefore = ChessPosition.fromFen("rn1qkb1r/p4ppp/2p2n2/1p2p1B1/2B1P3/1QN5/PPP2PPP/R3K2R w KQkq - 0 10")
+        val nxb5 = posBefore.sanToMove("Nxb5")!!
+        val sacNotEngineTop = MoveClassifier.classifyMove(
+            ply = 19,
+            positionBefore = posBefore,
+            move = nxb5,
+            san = "Nxb5",
+            evalBefore = evalWithLines(
+                posBefore.toFen(),
+                line(1, cpWhite = 220, pv = listOf("c4e2")),
+                line(2, cpWhite = 180, pv = listOf("c3b5", "c6b5"))
+            ),
+            evalAfter = evalWithLines(posBefore.applyMove(nxb5).toFen(), line(1, cpWhite = 180, pv = listOf("c6b5"))),
+            isBookMove = false
+        )
+        assertEquals(MoveClassification.GOOD, sacNotEngineTop.classification)
+    }
+
     private fun evalWithLines(fen: String, vararg lines: EngineLine) = PositionEvaluation(
         fen = fen,
         depth = 16,
