@@ -1,0 +1,31 @@
+# Gradle & Build outputs
+.gradle/
+build/
+app/build/
+*/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local configuration
+local.properties
+
+# IDE files
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Generated / temporary engine staging and large public archives
+engines/.staged/
+engines/tmp/
+engines/*.tar.gz
+engines/*.tgz
+engines/*.tar
+engines/*.zip
+engines/stockfish*
+engines/*.so
+!engines/README.md

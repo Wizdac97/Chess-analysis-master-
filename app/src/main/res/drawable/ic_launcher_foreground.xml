@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized Chess Knight + Brilliant Cyan Badge -->
+    <path
+        android:fillColor="#EEEED2"
+        android:pathData="M34,78h40v7H34zM38,75l3,-17c0,-6 4,-12 9,-15l-8,-3l4,-9l7,-3l1,-5l7,4c7,2 14,9 15,20c1,11 -4,19 -6,28z" />
+    <path
+        android:fillColor="#1BACA6"
+        android:pathData="M74,30m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M70,24h3v8h-3zM75,24h3v8h-3zM70,34h3v3h-3zM75,34h3v3h-3z" />
+</vector>

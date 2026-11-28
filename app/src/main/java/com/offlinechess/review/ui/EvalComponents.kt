@@ -1,0 +1,529 @@
+package com.offlinechess.review.ui
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.offlinechess.review.analysis.GameReviewSummary
+import com.offlinechess.review.analysis.MoveClassification
+import com.offlinechess.review.analysis.MoveClassifier
+import com.offlinechess.review.analysis.MoveEvaluationResult
+import com.offlinechess.review.chess.ChessPosition
+import com.offlinechess.review.chess.PieceColor
+import com.offlinechess.review.engine.PositionEvaluation
+import kotlin.math.abs
+
+@Composable
+fun EvaluationBar(
+    scoreCpWhite: Int?,
+    mateWhite: Int?,
+    isFlipped: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val whiteFraction = MoveClassifier.expectedPointsFromWhiteScore(
+        scoreCpWhite = scoreCpWhite,
+        mateWhite = mateWhite,
+        perspective = PieceColor.WHITE
+    ).toFloat().coerceIn(0.03f, 0.97f)
+
+    val animatedWhiteFraction by animateFloatAsState(
+        targetValue = whiteFraction,
+        animationSpec = tween(durationMillis = 320)
+    )
+
+    val evalLabel = formatCompactEval(scoreCpWhite, mateWhite)
+    val whiteLeads = (mateWhite != null && mateWhite > 0) ||
+        (mateWhite == null && (scoreCpWhite ?: 0) >= 0)
+
+    Box(
+        modifier = modifier
+            .width(26.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .border(1.dp, Color(0xFF3E3B36), RoundedCornerShape(6.dp))
+            .background(Color(0xFF1F1D1A))
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (isFlipped) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(animatedWhiteFraction)
+                        .background(Color(0xFFF2EFE9))
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f - animatedWhiteFraction)
+                        .background(Color(0xFF2B2926))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f - animatedWhiteFraction)
+                        .background(Color(0xFF2B2926))
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(animatedWhiteFraction)
+                        .background(Color(0xFFF2EFE9))
+                )
+            }
+        }
+
+        val showAtBottom = if (isFlipped) !whiteLeads else whiteLeads
+        Text(
+            text = evalLabel,
+            color = if (whiteLeads) Color(0xFF1E1D1B) else Color(0xFFF2EFE9),
+            fontSize = 8.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier
+                .align(if (showAtBottom) Alignment.BottomCenter else Alignment.TopCenter)
+                .padding(vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+fun MoveCoachBanner(
+    currentMoveSan: String?,
+    currentPly: Int,
+    moveEval: MoveEvaluationResult?,
+    liveEval: PositionEvaluation?,
+    position: ChessPosition,
+    onPlayBestMove: ((uci: String) -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = Color(0xFF262421),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (moveEval != null) {
+                        ClassificationBadgePill(moveEval.classification)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        val movePrefix = if (moveEval.isWhiteMove) "${(currentPly + 1) / 2}." else "${(currentPly + 1) / 2}..."
+                        Text(
+                            text = "$movePrefix ${moveEval.san} • ${moveEval.classification.displayName}",
+                            color = Color(0xFFF5F3EE),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else if (currentMoveSan != null) {
+                        val movePrefix = if (currentPly % 2 == 1) "${(currentPly + 1) / 2}." else "${(currentPly + 1) / 2}..."
+                        Text(
+                            text = "$movePrefix $currentMoveSan • Evaluating…",
+                            color = Color(0xFFD5D1C8),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+                    } else {
+                        Text(
+                            text = "Starting Position • Tap or step moves",
+                            color = Color(0xFFD5D1C8),
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+
+                val depthText = liveEval?.takeIf { it.depth > 0 }?.let { "d${it.depth}" } ?: ""
+                val evalText = liveEval?.topLine?.formatScore() ?: moveEval?.formatEvalAfter() ?: ""
+                if (evalText.isNotEmpty() || depthText.isNotEmpty()) {
+                    Surface(
+                        color = Color(0xFF1A1816),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = listOf(evalText, depthText).filter { it.isNotEmpty() }.joinToString(" • "),
+                            color = Color(0xFF9AC76B),
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            if (moveEval != null) {
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = moveEval.explanation,
+                    color = Color(0xFFC5C0B6),
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+            }
+
+            val pvPreview = buildPvSanPreview(position, liveEval?.topLine?.pvUci)
+            if (pvPreview.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "PV: $pvPreview",
+                        color = Color(0xFF9C968B),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val bestUci = liveEval?.bestMoveUci
+                    if (bestUci != null && onPlayBestMove != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            color = Color(0xFF334728),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.clickable { onPlayBestMove(bestUci) }
+                        ) {
+                            Text(
+                                text = "Play Best",
+                                color = Color(0xFFBFE694),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ClassificationBadgePill(classification: MoveClassification) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(24.dp)
+            .clip(CircleShape)
+            .background(Color(classification.badgeArgb))
+    ) {
+        Text(
+            text = classification.symbol,
+            color = Color(classification.textArgb),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold
+        )
+    }
+}
+
+@Composable
+fun EvaluationSparklineGraph(
+    totalPlies: Int,
+    currentPly: Int,
+    cpTimeline: Map<Int, Int?>,
+    mateTimeline: Map<Int, Int?>,
+    evaluationsByPly: Map<Int, MoveEvaluationResult>,
+    onSelectPly: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (totalPlies <= 0) return
+
+    Surface(
+        color = Color(0xFF211F1C),
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(totalPlies) {
+                    detectTapGestures { offset ->
+                        val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val ply = (ratio * totalPlies).toInt().coerceIn(0, totalPlies)
+                        onSelectPly(ply)
+                    }
+                }
+        ) {
+            val midY = size.height / 2f
+            drawLine(
+                color = Color(0xFF47433D),
+                start = Offset(0f, midY),
+                end = Offset(size.width, midY),
+                strokeWidth = 1.5f
+            )
+
+            val points = mutableListOf<Offset>()
+            val areaPath = Path()
+            val linePath = Path()
+
+            for (ply in 0..totalPlies) {
+                val cp = cpTimeline[ply]
+                val mate = mateTimeline[ply]
+                if (cp == null && mate == null && ply > 0 && !evaluationsByPly.containsKey(ply)) continue
+                val wp = MoveClassifier.expectedPointsFromWhiteScore(cp, mate, PieceColor.WHITE).toFloat()
+                val x = (ply.toFloat() / totalPlies.toFloat()) * size.width
+                val y = (1f - wp) * size.height
+                points += Offset(x, y)
+            }
+
+            if (points.size >= 2) {
+                areaPath.moveTo(points.first().x, midY)
+                linePath.moveTo(points.first().x, points.first().y)
+                for (pt in points) {
+                    areaPath.lineTo(pt.x, pt.y)
+                    linePath.lineTo(pt.x, pt.y)
+                }
+                areaPath.lineTo(points.last().x, midY)
+                areaPath.close()
+
+                drawPath(areaPath, color = Color(0xFFEBE7DE).copy(alpha = 0.22f))
+                drawPath(
+                    linePath,
+                    color = Color(0xFFEBE7DE),
+                    style = Stroke(width = 2.4f, cap = StrokeCap.Round)
+                )
+            }
+
+            for ((ply, result) in evaluationsByPly) {
+                if (result.classification in listOf(
+                        MoveClassification.BRILLIANT,
+                        MoveClassification.GREAT,
+                        MoveClassification.MISTAKE,
+                        MoveClassification.BLUNDER
+                    )
+                ) {
+                    val wp = MoveClassifier.expectedPointsFromWhiteScore(
+                        result.scoreCpWhiteAfter,
+                        result.mateWhiteAfter,
+                        PieceColor.WHITE
+                    ).toFloat()
+                    val x = (ply.toFloat() / totalPlies.toFloat()) * size.width
+                    val y = (1f - wp) * size.height
+                    drawCircle(
+                        color = Color(result.classification.badgeArgb),
+                        radius = 4.5f,
+                        center = Offset(x, y)
+                    )
+                }
+            }
+
+            val cursorX = (currentPly.toFloat() / totalPlies.toFloat()) * size.width
+            drawLine(
+                color = Color(0xFF9AC76B),
+                start = Offset(cursorX, 0f),
+                end = Offset(cursorX, size.height),
+                strokeWidth = 2.5f
+            )
+        }
+    }
+}
+
+@Composable
+fun ReviewSummaryCard(
+    summary: GameReviewSummary,
+    whiteName: String,
+    blackName: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = Color(0xFF262421),
+        shape = RoundedCornerShape(10.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AccuracyBox(name = whiteName, accuracy = summary.whiteAccuracy, isWhite = true)
+                Text(
+                    text = "ACCURACY",
+                    color = Color(0xFF9A948A),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                AccuracyBox(name = blackName, accuracy = summary.blackAccuracy, isWhite = false)
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            val displayedClasses = listOf(
+                MoveClassification.BRILLIANT,
+                MoveClassification.GREAT,
+                MoveClassification.BEST,
+                MoveClassification.GOOD,
+                MoveClassification.INACCURACY,
+                MoveClassification.MISTAKE,
+                MoveClassification.MISS,
+                MoveClassification.BLUNDER
+            ).filter { cls ->
+                (summary.whiteCounts[cls] ?: 0) > 0 ||
+                    (summary.blackCounts[cls] ?: 0) > 0 ||
+                    cls in listOf(
+                        MoveClassification.BRILLIANT,
+                        MoveClassification.BEST,
+                        MoveClassification.MISTAKE,
+                        MoveClassification.BLUNDER
+                    )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                displayedClasses.chunked(2).forEach { pair ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        pair.forEach { cls ->
+                            val wCount = summary.whiteCounts[cls] ?: 0
+                            val bCount = summary.blackCounts[cls] ?: 0
+                            Surface(
+                                color = Color(0xFF1C1A17),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(cls.badgeArgb))
+                                        ) {
+                                            Text(
+                                                text = cls.symbol,
+                                                color = Color(cls.textArgb),
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = cls.displayName,
+                                            color = Color(0xFFDCD8CE),
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    Text(
+                                        text = "$wCount / $bCount",
+                                        color = Color(0xFF9C968B),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccuracyBox(name: String, accuracy: Double, isWhite: Boolean) {
+    Column(horizontalAlignment = if (isWhite) Alignment.Start else Alignment.End) {
+        Text(
+            text = name,
+            color = Color(0xFFBDB7AC),
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Surface(
+            color = if (isWhite) Color(0xFFF0EDE6) else Color(0xFF161512),
+            shape = RoundedCornerShape(6.dp),
+            modifier = Modifier.padding(top = 2.dp)
+        ) {
+            Text(
+                text = "${"%.1f".format(accuracy)}%",
+                color = if (isWhite) Color(0xFF1B1A18) else Color(0xFFF0EDE6),
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 15.sp,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+            )
+        }
+    }
+}
+
+private fun formatCompactEval(cpWhite: Int?, mateWhite: Int?): String {
+    if (mateWhite != null) {
+        return "M${abs(mateWhite)}"
+    }
+    val cp = cpWhite ?: return "0.0"
+    val pawns = abs(cp) / 100.0
+    return if (pawns >= 10.0) "%.0f".format(pawns) else "%.1f".format(pawns)
+}
+
+private fun buildPvSanPreview(startPos: ChessPosition, pvUci: List<String>?): String {
+    if (pvUci.isNullOrEmpty()) return ""
+    val sb = StringBuilder()
+    var pos = startPos
+    for ((idx, uci) in pvUci.take(5).withIndex()) {
+        val move = pos.uciToMove(uci) ?: break
+        val san = pos.moveToSan(move)
+        if (pos.sideToMove == PieceColor.WHITE) {
+            sb.append("${pos.fullMoveNumber}. ")
+        } else if (idx == 0) {
+            sb.append("${pos.fullMoveNumber}... ")
+        }
+        sb.append(san).append(' ')
+        pos = pos.applyMove(move)
+    }
+    return sb.toString().trim()
+}
