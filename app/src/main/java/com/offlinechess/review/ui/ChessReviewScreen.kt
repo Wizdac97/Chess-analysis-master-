@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -118,6 +119,14 @@ fun ChessReviewScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
+                                text = "BRILLIANT ANALYSER",
+                                color = Color(0xFF5EC2B6),
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 9.sp,
+                                letterSpacing = 0.8.sp,
+                                maxLines = 1
+                            )
+                            Text(
                                 text = state.gameTitle,
                                 color = Color(0xFFF5F3EE),
                                 fontWeight = FontWeight.Bold,
@@ -127,7 +136,7 @@ fun ChessReviewScreen(
                             )
                             val openingText = state.openingInfo?.let {
                                 listOf(it.eco, it.name).filter { part -> part.isNotBlank() }.joinToString(" • ")
-                            } ?: "Offline Game Review"
+                            } ?: "Offline Stockfish 19 Engine"
                             Text(
                                 text = openingText,
                                 color = Color(0xFFA7A197),
@@ -140,21 +149,26 @@ fun ChessReviewScreen(
                         Spacer(modifier = Modifier.width(8.dp))
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             HeaderActionChip(
-                                label = if (state.engineAvailability is EngineAvailability.Available) "SF" else "No SF",
+                                label = if (state.engineAvailability is EngineAvailability.Available) "● SF" else "No SF",
                                 accentColor = if (state.engineAvailability is EngineAvailability.Available) {
-                                    Color(0xFF546E3C)
+                                    Color(0xFF39522B)
                                 } else {
-                                    Color(0xFFE6912C)
+                                    Color(0xFF6B421D)
+                                },
+                                textColor = if (state.engineAvailability is EngineAvailability.Available) {
+                                    Color(0xFFC5EB9E)
+                                } else {
+                                    Color(0xFFFFD199)
                                 },
                                 onClick = { showEngineDialog = true }
                             )
                             HeaderActionChip(
                                 label = if (state.isSoundEnabled) "SFX" else "Mute",
-                                accentColor = if (state.isSoundEnabled) Color(0xFF2D2A26) else Color(0xFF3A2825),
+                                accentColor = if (state.isSoundEnabled) Color(0xFF2B2824) else Color(0xFF3A2825),
                                 onClick = { viewModel.toggleSound() }
                             )
                             HeaderActionChip(
@@ -163,7 +177,7 @@ fun ChessReviewScreen(
                             )
                             HeaderActionChip(
                                 label = "Import",
-                                accentColor = Color(0xFF81B64C),
+                                accentColor = Color(0xFF7CB342),
                                 textColor = Color(0xFFFFFFFF),
                                 onClick = { showImportDialog = true }
                             )
@@ -244,8 +258,8 @@ fun ChessReviewScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(1.095f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     EvaluationBar(
@@ -269,7 +283,9 @@ fun ChessReviewScreen(
                         isFlipped = state.isFlipped,
                         boardTheme = state.boardTheme,
                         onMoveAttempt = { from, to -> viewModel.tryUserMove(from, to) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
                     )
                 }
 
@@ -429,9 +445,12 @@ fun ChessReviewScreen(
                         active = false,
                         modifier = Modifier.weight(1f)
                     ) { showImportDialog = true }
+                    val hasCompletedReport = state.reviewSummary != null && state.moves.isNotEmpty()
                     ToggleToolButton(
                         label = "Report",
-                        active = false,
+                        active = hasCompletedReport,
+                        activeBg = Color(0xFF1E4845),
+                        activeText = Color(0xFF8BEBE4),
                         modifier = Modifier.weight(1f)
                     ) { viewModel.openReportScreen() }
                 }
@@ -496,13 +515,22 @@ private fun NavGlyphButton(
 ) {
     Surface(
         color = when {
-            highlighted -> Color(0xFF556B3D)
-            enabled -> Color(0xFF2B2824)
-            else -> Color(0xFF1D1B18)
+            highlighted -> Color(0xFF4B6435)
+            enabled -> Color(0xFF282521)
+            else -> Color(0xFF1B1916)
         },
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(9.dp),
         modifier = modifier
             .height(40.dp)
+            .border(
+                width = 1.dp,
+                color = when {
+                    highlighted -> Color(0xFF81B64C)
+                    enabled -> Color(0xFF38342E)
+                    else -> Color(0xFF24221E)
+                },
+                shape = RoundedCornerShape(9.dp)
+            )
             .clickable(enabled = enabled, onClick = onClick)
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -607,33 +635,41 @@ private fun PlayerHeaderBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF211F1C))
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isTurn) Color(0xFF25231F) else Color(0xFF1F1D1A))
             .border(
-                width = if (isTurn) 1.dp else 0.dp,
-                color = if (isTurn) Color(0xFF566E3E) else Color.Transparent,
-                shape = RoundedCornerShape(8.dp)
+                width = if (isTurn) 1.2.dp else 1.dp,
+                color = if (isTurn) Color(0xFF6B8F49) else Color(0xFF2E2B26),
+                shape = RoundedCornerShape(10.dp)
             )
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .padding(horizontal = 10.dp, vertical = 7.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(16.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isWhite) Color(0xFFF2EFE9) else Color(0xFF33312E))
-                    .border(1.dp, Color(0xFF545049), RoundedCornerShape(4.dp))
-            )
+                    .size(22.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (isWhite) Color(0xFFF4F1EB) else Color(0xFF2E2C28))
+                    .border(1.dp, if (isWhite) Color(0xFFCCC6BA) else Color(0xFF4D4942), RoundedCornerShape(5.dp))
+            ) {
+                Text(
+                    text = if (isWhite) "♔" else "♚",
+                    color = if (isWhite) Color(0xFF1C1B19) else Color(0xFFE7E2D8),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = if (elo != null) "$name ($elo)" else name,
-                        color = if (isTurn) Color(0xFFF7F4EC) else Color(0xFFB3ADA2),
-                        fontWeight = if (isTurn) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isTurn) Color(0xFFF7F4EC) else Color(0xFFB8B2A7),
+                        fontWeight = if (isTurn) FontWeight.Bold else FontWeight.SemiBold,
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -649,15 +685,33 @@ private fun PlayerHeaderBar(
                     }
                 }
                 if (capturedPieces.isNotEmpty() || materialLead > 0) {
-                    val pieceGlyphs = capturedPieces.joinToString("") { capturedSymbol(it) }
-                    val leadStr = if (materialLead > 0) " +$materialLead" else ""
-                    Text(
-                        text = "$pieceGlyphs$leadStr",
-                        color = Color(0xFFA7A197),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (capturedPieces.isNotEmpty()) {
+                            Text(
+                                text = capturedPieces.joinToString("") { capturedSymbol(it) },
+                                color = Color(0xFFA7A197),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (materialLead > 0) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Surface(
+                                color = Color(0xFF2D3C22),
+                                shape = RoundedCornerShape(4.dp)
+                            ) {
+                                Text(
+                                    text = "+$materialLead",
+                                    color = Color(0xFFA7DA70),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -665,27 +719,28 @@ private fun PlayerHeaderBar(
         if (statusBadge != null) {
             Surface(
                 color = Color(0xFFCA3431),
-                shape = RoundedCornerShape(5.dp)
+                shape = RoundedCornerShape(6.dp)
             ) {
                 Text(
                     text = statusBadge,
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.sp,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
         } else if (clockText != null) {
             Surface(
-                color = Color(0xFF161512),
-                shape = RoundedCornerShape(5.dp)
+                color = Color(0xFF151411),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.border(1.dp, Color(0xFF2E2B26), RoundedCornerShape(6.dp))
             ) {
                 Text(
                     text = clockText,
                     color = Color(0xFFEAE6DC),
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
         }
@@ -697,19 +752,26 @@ private fun ToggleToolButton(
     label: String,
     active: Boolean,
     modifier: Modifier = Modifier,
+    activeBg: Color = Color(0xFF3E4E34),
+    activeText: Color = Color(0xFFC8EC9D),
     onClick: () -> Unit
 ) {
     Surface(
-        color = if (active) Color(0xFF3E4E34) else Color(0xFF262421),
-        shape = RoundedCornerShape(8.dp),
+        color = if (active) activeBg else Color(0xFF24221F),
+        shape = RoundedCornerShape(9.dp),
         modifier = modifier
             .height(38.dp)
+            .border(
+                width = 1.dp,
+                color = if (active) activeText.copy(alpha = 0.45f) else Color(0xFF34302A),
+                shape = RoundedCornerShape(9.dp)
+            )
             .clickable(onClick = onClick)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = label,
-                color = if (active) Color(0xFFC8EC9D) else Color(0xFFD5D1C8),
+                color = if (active) activeText else Color(0xFFD5D1C8),
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
                 maxLines = 1,

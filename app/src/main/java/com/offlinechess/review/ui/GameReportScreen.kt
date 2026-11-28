@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.offlinechess.review.analysis.GameReviewSummary
 import com.offlinechess.review.analysis.MoveClassification
 import com.offlinechess.review.analysis.MoveEvaluationResult
+import com.offlinechess.review.engine.EngineAvailability
 
 /**
  * Dedicated full-page Chess.com-style Game Report screen showing:
@@ -100,6 +101,14 @@ fun GameReportScreen(
                                 .weight(1f)
                                 .padding(horizontal = 8.dp)
                         ) {
+                            Text(
+                                text = "BRILLIANT ANALYSER",
+                                color = Color(0xFF5EC2B6),
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 9.sp,
+                                letterSpacing = 0.8.sp,
+                                maxLines = 1
+                            )
                             Text(
                                 text = "Game Report",
                                 color = Color(0xFFF5F3EE),
@@ -247,19 +256,36 @@ fun GameReportScreen(
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
+                            val engineLabel = when (val avail = state.engineAvailability) {
+                                is EngineAvailability.Available -> avail.engineName
+                                else -> "Offline Engine"
+                            }
                             Row(
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                modifier = Modifier.fillMaxWidth()
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color(0xFF1A1816))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
                                     text = "Result: ${state.resultTag}",
-                                    color = Color(0xFFC5C0B6),
+                                    color = Color(0xFFEAE6DC),
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "${summary.analyzedPlies} / ${summary.totalPlies} plies analyzed",
-                                    color = Color(0xFF9C968B),
+                                    text = "$engineLabel • d${state.analysisSpeed.depth}",
+                                    color = Color(0xFF9AC76B),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${summary.analyzedPlies}/${summary.totalPlies} plies",
+                                    color = Color(0xFFA7A197),
                                     fontSize = 11.sp
                                 )
                             }
@@ -483,7 +509,16 @@ private fun PlayerAccuracyHeroCard(
                 text = "${"%.1f".format(accuracy)}%",
                 color = accuracyAccentColor(accuracy, isWhite),
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 24.sp
+                fontSize = 25.sp
+            )
+            LinearProgressIndicator(
+                progress = (accuracy / 100.0).toFloat().coerceIn(0f, 1f),
+                color = accuracyAccentColor(accuracy, isWhite),
+                trackColor = if (isWhite) Color(0xFFDAD4C8) else Color(0xFF2B2823),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(3.dp))
             )
             Text(
                 text = "${accuracyDescriptor(accuracy)} • $moveCount moves",

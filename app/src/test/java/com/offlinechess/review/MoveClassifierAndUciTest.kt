@@ -193,6 +193,51 @@ class MoveClassifierAndUciTest {
         assertEquals(MoveClassification.GOOD, sacNotEngineTop.classification)
     }
 
+    @Test
+    fun endgamePawnPushAndTerminalCheckmateClassifyAccurately() {
+        // Exact K+R+P vs K endgame from user report: 60. c5 is Stockfish's #1 best move (+1560 cp)
+        val posBefore = ChessPosition.fromFen("8/1K6/4k3/8/2P5/8/8/3R4 w - - 0 60")
+        val c5 = posBefore.sanToMove("c5")!!
+        val posAfter = posBefore.applyMove(c5)
+        val parsedBefore = UciProtocolParser.parseInfoLine(
+            "info depth 15 multipv 1 score cp 1560 pv c4c5 e6f6",
+            PieceColor.WHITE
+        )!!
+        val parsedAfter = UciProtocolParser.parseInfoLine(
+            "info depth 15 multipv 1 score cp -1524 pv e6f7 c5c6",
+            PieceColor.BLACK
+        )!!
+        assertEquals(1560, parsedBefore.scoreCpWhite)
+        assertEquals(1524, parsedAfter.scoreCpWhite)
+
+        val c5Result = MoveClassifier.classifyMove(
+            ply = 119,
+            positionBefore = posBefore,
+            move = c5,
+            san = "c5",
+            evalBefore = evalWithLines(posBefore.toFen(), parsedBefore),
+            evalAfter = evalWithLines(posAfter.toFen(), parsedAfter),
+            isBookMove = false
+        )
+        assertEquals(MoveClassification.BEST, c5Result.classification)
+        assertEquals(1524, c5Result.scoreCpWhiteAfter)
+
+        // Forced checkmate on final move must preserve mateWhiteAfter = +1 even with empty engine lines
+        val mateBefore = ChessPosition.fromFen("6k1/5ppp/8/8/8/8/8/3R2K1 w - - 0 1")
+        val rd8 = mateBefore.sanToMove("Rd8#")!!
+        val mateResult = MoveClassifier.classifyMove(
+            ply = 1,
+            positionBefore = mateBefore,
+            move = rd8,
+            san = "Rd8#",
+            evalBefore = evalWithLines(mateBefore.toFen(), line(1, 2000, listOf("d1d8"))),
+            evalAfter = PositionEvaluation(fen = mateBefore.applyMove(rd8).toFen(), depth = 99, isSearching = false),
+            isBookMove = false
+        )
+        assertEquals(MoveClassification.BEST, mateResult.classification)
+        assertEquals(1, mateResult.mateWhiteAfter)
+    }
+
     private fun evalWithLines(fen: String, vararg lines: EngineLine) = PositionEvaluation(
         fen = fen,
         depth = 16,

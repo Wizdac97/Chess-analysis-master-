@@ -20,18 +20,33 @@ import com.offlinechess.review.chess.PieceType
  */
 object ChessPieceRenderer {
 
-    private val WhiteFill = Color(0xFFFDFBF5)
-    private val WhiteStroke = Color(0xFF1F1E1C)
-    private val BlackFill = Color(0xFF282725)
-    private val BlackStroke = Color(0xFF121110)
-    private val BlackDetail = Color(0xFFD9D5CC)
+    private val WhiteFill = Color(0xFFFFFDF7)
+    private val WhiteStroke = Color(0xFF1A1816)
+    private val BlackFill = Color(0xFF22201E)
+    private val BlackStroke = Color(0xFF0E0D0C)
+    private val BlackDetail = Color(0xFFDDD7CB)
+    private val PieceShadow = Color(0x40000000)
 
     fun DrawScope.drawPiece(piece: Piece, topLeft: Offset, squareSize: Float, alpha: Float = 1f) {
         val fill = (if (piece.color == PieceColor.WHITE) WhiteFill else BlackFill).copy(alpha = alpha)
         val strokeColor = (if (piece.color == PieceColor.WHITE) WhiteStroke else BlackStroke).copy(alpha = alpha)
         val detailColor = (if (piece.color == PieceColor.WHITE) WhiteStroke else BlackDetail).copy(alpha = alpha)
-        val stroke = Stroke(width = squareSize * 0.042f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val thinStroke = Stroke(width = squareSize * 0.03f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val shadowOffset = Offset(squareSize * 0.022f, squareSize * 0.036f)
+        val shadowTl = topLeft + shadowOffset
+        val shadowFill = PieceShadow.copy(alpha = 0.28f * alpha)
+        val stroke = Stroke(width = squareSize * 0.040f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val thinStroke = Stroke(width = squareSize * 0.028f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val noStroke = Stroke(width = 0.0f)
+
+        // Subtle soft ground shadow so pieces lift cleanly off any board square
+        when (piece.type) {
+            PieceType.PAWN -> drawPawn(shadowTl, squareSize, shadowFill, Color.Transparent, Color.Transparent, noStroke)
+            PieceType.ROOK -> drawRook(shadowTl, squareSize, shadowFill, Color.Transparent, Color.Transparent, noStroke, noStroke)
+            PieceType.KNIGHT -> drawKnight(shadowTl, squareSize, shadowFill, Color.Transparent, Color.Transparent, noStroke, noStroke)
+            PieceType.BISHOP -> drawBishop(shadowTl, squareSize, shadowFill, Color.Transparent, Color.Transparent, noStroke, noStroke)
+            PieceType.QUEEN -> drawQueen(shadowTl, squareSize, shadowFill, Color.Transparent, Color.Transparent, noStroke, noStroke)
+            PieceType.KING -> drawKing(shadowTl, squareSize, shadowFill, Color.Transparent, Color.Transparent, noStroke, noStroke)
+        }
 
         when (piece.type) {
             PieceType.PAWN -> drawPawn(topLeft, squareSize, fill, strokeColor, detailColor, stroke)

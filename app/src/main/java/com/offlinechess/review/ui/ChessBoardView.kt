@@ -3,6 +3,7 @@ package com.offlinechess.review.ui
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -26,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -83,8 +85,16 @@ fun ChessBoardView(
         if (position.isInCheck()) position.kingSquare(position.sideToMove) else -1
     }
 
-    val bestMovePair = remember(bestMoveUci) { parseUciPair(bestMoveUci) }
-    val secondMovePair = remember(secondMoveUci) { parseUciPair(secondMoveUci) }
+    val bestMovePair = remember(bestMoveUci, legalMoves) {
+        parseUciPair(bestMoveUci)?.takeIf { pair ->
+            legalMoves.any { it.from == pair.first && it.to == pair.second }
+        }
+    }
+    val secondMovePair = remember(secondMoveUci, legalMoves) {
+        parseUciPair(secondMoveUci)?.takeIf { pair ->
+            legalMoves.any { it.from == pair.first && it.to == pair.second }
+        }
+    }
 
     val labelPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -102,7 +112,9 @@ fun ChessBoardView(
     Box(
         modifier = modifier
             .aspectRatio(1f)
-            .background(Color(0xFF1A1916), RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .border(1.5.dp, Color(0xFF3A3630), RoundedCornerShape(10.dp))
+            .background(Color(0xFF1A1916))
     ) {
         Canvas(
             modifier = Modifier
@@ -216,7 +228,7 @@ fun ChessBoardView(
             }
 
             // 2. Coordinates along left & bottom edge
-            labelPaint.textSize = sqSize * 0.21f
+            labelPaint.textSize = sqSize * 0.19f
             for (row in 0..7) {
                 val rankChar = if (isFlipped) ('1'.code + row).toChar() else ('8'.code - row).toChar()
                 val sq = offsetToSquare(Offset(sqSize * 0.5f, (row + 0.5f) * sqSize), sqSize, isFlipped)!!
@@ -415,14 +427,6 @@ private fun DrawScope.drawBoardArrow(
         y = (end.y - sin(angle) * headLen * 0.72).toFloat()
     )
 
-    drawLine(
-        color = color,
-        start = start,
-        end = shaftEnd,
-        strokeWidth = sqSize * strokeFraction,
-        cap = StrokeCap.Round
-    )
-
     val wingAngle = 0.52
     val leftWing = Offset(
         x = (end.x - headLen * cos(angle - wingAngle)).toFloat(),
@@ -439,6 +443,24 @@ private fun DrawScope.drawBoardArrow(
         lineTo(rightWing.x, rightWing.y)
         close()
     }
+
+    // Subtle dark contrast outline so green/blue engine arrows read cleanly over any square
+    val shadowColor = Color(0x4D0F0E0C)
+    drawLine(
+        color = shadowColor,
+        start = start,
+        end = shaftEnd,
+        strokeWidth = sqSize * (strokeFraction + 0.035f),
+        cap = StrokeCap.Round
+    )
+    drawLine(
+        color = color,
+        start = start,
+        end = shaftEnd,
+        strokeWidth = sqSize * strokeFraction,
+        cap = StrokeCap.Round
+    )
+    drawPath(head, color = shadowColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = sqSize * 0.03f))
     drawPath(head, color = color)
 }
 

@@ -69,11 +69,12 @@ fun MoveListStrip(
     }
 
     Surface(
-        color = Color(0xFF211F1C),
-        shape = RoundedCornerShape(8.dp),
+        color = Color(0xFF201E1B),
+        shape = RoundedCornerShape(10.dp),
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(46.dp)
+            .border(1.dp, Color(0xFF312E29), RoundedCornerShape(10.dp))
     ) {
         if (moves.isEmpty()) {
             Box(
@@ -181,7 +182,7 @@ fun ImportPgnDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Paste a PGN from Chess.com, Lichess, or open a local .pgn file. You can also share games directly to this app.",
+                    text = "Paste a PGN from Chess.com, Lichess, or open a local .pgn file. You can also share games directly to Brilliant Analyser.",
                     color = Color(0xFFBDB7AC),
                     fontSize = 12.sp
                 )
@@ -365,7 +366,7 @@ fun EngineInfoDialog(
         containerColor = Color(0xFF262421),
         titleContentColor = Color(0xFFF3EFE8),
         title = {
-            Text("Engine & Review Settings", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Brilliant Analyser • Engine Settings", fontWeight = FontWeight.Bold, fontSize = 17.sp)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

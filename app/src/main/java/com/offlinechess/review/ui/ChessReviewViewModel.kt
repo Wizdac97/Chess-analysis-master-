@@ -595,7 +595,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             val fen = _uiState.value.currentPosition.toFen()
             val eval = positionEvalCache[fen]
-                ?: engine.analyzePositionOnce(fen, targetDepth = 12, moveTimeMs = 300L, multiPv = 3)
+                ?: engine.analyzePositionOnce(fen, targetDepth = 12, moveTimeMs = 300L, multiPv = 2)
                 ?: return@launch
             positionEvalCache[fen] = eval
             val bestUci = eval.bestMoveUci ?: return@launch
@@ -628,17 +628,22 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 it.copy(
                     isFullReviewRunning = true,
                     reviewProgressPly = 0,
-                    reviewTotalPlies = movesSnapshot.size
+                    reviewTotalPlies = movesSnapshot.size,
+                    evaluationsByPly = emptyMap(),
+                    evalWhiteCpTimeline = emptyMap(),
+                    evalMateTimeline = emptyMap(),
+                    reviewSummary = null
                 )
             }
 
             try {
                 var prevEval = positionEvalCache[initialFenSnapshot]
+                    ?.takeIf { it.depth >= speed.depth && it.lines.isNotEmpty() }
                     ?: engine.analyzePositionOnce(
                         fen = initialFenSnapshot,
                         targetDepth = speed.depth,
                         moveTimeMs = speed.moveTimeMs,
-                        multiPv = 3
+                        multiPv = 2
                     )
                 if (prevEval != null) {
                     positionEvalCache[initialFenSnapshot] = prevEval
@@ -667,7 +672,11 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                         false
                     }
 
-                    val prevEvalSnapshot = prevEval?.takeIf { it.depth >= minOf(10, speed.depth) && it.lines.isNotEmpty() }
+                    val posBefore = ChessPosition.fromFen(node.fenBefore)
+                    val posAfter = ChessPosition.fromFen(node.fenAfter)
+                    val isTerminalAfter = posAfter.legalMoves().isEmpty()
+
+                    val prevEvalSnapshot = prevEval?.takeIf { it.depth >= speed.depth && it.lines.isNotEmpty() }
                         ?: engine.analyzePositionOnce(
                             fen = node.fenBefore,
                             targetDepth = speed.depth,
@@ -675,20 +684,23 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                             multiPv = 2
                         )?.also { positionEvalCache[node.fenBefore] = it }
 
-                    val afterEval = positionEvalCache[node.fenAfter]?.takeIf {
-                        it.depth >= speed.depth && it.lines.isNotEmpty()
-                    } ?: engine.analyzePositionOnce(
-                        fen = node.fenAfter,
-                        targetDepth = speed.depth,
-                        moveTimeMs = speed.moveTimeMs,
-                        multiPv = 2
-                    )
+                    val afterEval = if (isTerminalAfter) {
+                        PositionEvaluation(fen = node.fenAfter, depth = 99, isSearching = false)
+                    } else {
+                        positionEvalCache[node.fenAfter]?.takeIf {
+                            it.depth >= speed.depth && it.lines.isNotEmpty()
+                        } ?: engine.analyzePositionOnce(
+                            fen = node.fenAfter,
+                            targetDepth = speed.depth,
+                            moveTimeMs = speed.moveTimeMs,
+                            multiPv = 2
+                        )
+                    }
 
-                    if (afterEval != null) {
+                    if (afterEval != null && !isTerminalAfter) {
                         positionEvalCache[node.fenAfter] = afterEval
                     }
 
-                    val posBefore = ChessPosition.fromFen(node.fenBefore)
                     val prevToSq = movesSnapshot.getOrNull(i - 1)?.move?.to
                     val result = MoveClassifier.classifyMove(
                         ply = node.ply,
@@ -704,8 +716,8 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                     _uiState.update { s ->
                         if (s.moves != movesSnapshot) return@update s
                         val nextMap = s.evaluationsByPly + (node.ply to result)
-                        val nextCpTimeline = s.evalWhiteCpTimeline + (node.ply to afterEval?.scoreCpWhite)
-                        val nextMateTimeline = s.evalMateTimeline + (node.ply to afterEval?.mateWhite)
+                        val nextCpTimeline = s.evalWhiteCpTimeline + (node.ply to result.scoreCpWhiteAfter)
+                        val nextMateTimeline = s.evalMateTimeline + (node.ply to result.mateWhiteAfter)
                         val summary = MoveClassifier.computeGameSummary(
                             results = nextMap.values.sortedBy { it.ply },
                             totalPlies = movesSnapshot.size
@@ -719,11 +731,11 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                             reviewProgressPly = node.ply,
                             liveEval = if (isAtCurrent) afterEval else s.liveEval,
                             lastDisplayedCpWhite = if (isAtCurrent) {
-                                afterEval?.scoreCpWhite ?: s.lastDisplayedCpWhite
+                                result.scoreCpWhiteAfter ?: s.lastDisplayedCpWhite
                             } else {
                                 s.lastDisplayedCpWhite
                             },
-                            lastDisplayedMateWhite = if (isAtCurrent) afterEval?.mateWhite else s.lastDisplayedMateWhite
+                            lastDisplayedMateWhite = if (isAtCurrent) result.mateWhiteAfter else s.lastDisplayedMateWhite
                         )
                     }
 
@@ -760,6 +772,10 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 val node = movesSnapshot[i]
                 if (cur.evaluationsByPly.containsKey(node.ply)) continue
 
+                val posBefore = ChessPosition.fromFen(node.fenBefore)
+                val posAfter = ChessPosition.fromFen(node.fenAfter)
+                val isTerminalAfter = posAfter.legalMoves().isEmpty()
+
                 val evalBefore = positionEvalCache[node.fenBefore]?.takeIf { it.depth >= 12 && it.lines.isNotEmpty() }
                     ?: engine.analyzePositionOnce(
                         fen = node.fenBefore,
@@ -768,15 +784,18 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                         multiPv = 2
                     )?.also { positionEvalCache[node.fenBefore] = it }
 
-                val evalAfter = positionEvalCache[node.fenAfter]?.takeIf { it.depth >= 12 && it.lines.isNotEmpty() }
-                    ?: engine.analyzePositionOnce(
-                        fen = node.fenAfter,
-                        targetDepth = 13,
-                        moveTimeMs = 240L,
-                        multiPv = 2
-                    )?.also { positionEvalCache[node.fenAfter] = it }
+                val evalAfter = if (isTerminalAfter) {
+                    PositionEvaluation(fen = node.fenAfter, depth = 99, isSearching = false)
+                } else {
+                    positionEvalCache[node.fenAfter]?.takeIf { it.depth >= 12 && it.lines.isNotEmpty() }
+                        ?: engine.analyzePositionOnce(
+                            fen = node.fenAfter,
+                            targetDepth = 13,
+                            moveTimeMs = 240L,
+                            multiPv = 2
+                        )?.also { positionEvalCache[node.fenAfter] = it }
+                }
 
-                val posBefore = ChessPosition.fromFen(node.fenBefore)
                 val isBook = OpeningBook.isBookPrefix(
                     movesSnapshot.take(i + 1).map { it.san },
                     initialFenSnapshot
@@ -802,8 +821,8 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                     )
                     s.copy(
                         evaluationsByPly = nextMap,
-                        evalWhiteCpTimeline = s.evalWhiteCpTimeline + (node.ply to evalAfter?.scoreCpWhite),
-                        evalMateTimeline = s.evalMateTimeline + (node.ply to evalAfter?.mateWhite),
+                        evalWhiteCpTimeline = s.evalWhiteCpTimeline + (node.ply to result.scoreCpWhiteAfter),
+                        evalMateTimeline = s.evalMateTimeline + (node.ply to result.mateWhiteAfter),
                         reviewSummary = summary
                     )
                 }
@@ -845,7 +864,10 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 _uiState.update { s ->
                     val nextMap = s.evaluationsByPly + (node.ply to result)
                     s.copy(
+                        liveEval = null,
                         evaluationsByPly = nextMap,
+                        evalWhiteCpTimeline = s.evalWhiteCpTimeline + (node.ply to result.scoreCpWhiteAfter),
+                        evalMateTimeline = s.evalMateTimeline + (node.ply to result.mateWhiteAfter),
                         lastDisplayedCpWhite = result.scoreCpWhiteAfter,
                         lastDisplayedMateWhite = result.mateWhiteAfter,
                         reviewSummary = MoveClassifier.computeGameSummary(
@@ -858,14 +880,28 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
 
+        if (cached != null && cached.depth >= 15 && cached.lines.isNotEmpty() &&
+            (state.currentPly == 0 || state.evaluationsByPly.containsKey(state.currentPly))
+        ) {
+            onFirstDepthAvailable?.invoke()
+            return
+        }
+
         val plyAtLaunch = state.currentPly
         val movesAtLaunch = state.moves
         val initialFenAtLaunch = state.initialFen
+        val minStream = if (cached != null && cached.lines.isNotEmpty()) {
+            maxOf(8, cached.depth + 1)
+        } else {
+            8
+        }
 
         liveAnalysisJob = viewModelScope.launch {
             var evalBeforeForPly: PositionEvaluation? = null
             var isBookPly = false
-            if (plyAtLaunch > 0) {
+            val needsClassification = plyAtLaunch > 0 &&
+                !_uiState.value.evaluationsByPly.containsKey(plyAtLaunch)
+            if (needsClassification) {
                 val node = movesAtLaunch[plyAtLaunch - 1]
                 isBookPly = OpeningBook.isBookPrefix(
                     movesAtLaunch.take(plyAtLaunch).map { it.san },
@@ -891,7 +927,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 targetDepth = 15,
                 moveTimeMs = 600L,
                 multiPv = 2,
-                minStreamDepth = 8
+                minStreamDepth = minStream
             ).collect { eval ->
                 if (eval.lines.isNotEmpty()) {
                     val prevCached = positionEvalCache[fen]
@@ -903,7 +939,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 _uiState.update { s ->
                     if (s.currentPosition.toFen() != fen) return@update s
                     var updatedEvals = s.evaluationsByPly
-                    if (plyAtLaunch > 0 && eval.lines.isNotEmpty()) {
+                    if (plyAtLaunch > 0 && eval.lines.isNotEmpty() && !s.evaluationsByPly.containsKey(plyAtLaunch)) {
                         val node = movesAtLaunch.getOrNull(plyAtLaunch - 1)
                         if (node != null && node.fenAfter == fen) {
                             val posBefore = ChessPosition.fromFen(node.fenBefore)
@@ -932,17 +968,19 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                     }
 
                     val hasScore = eval.lines.isNotEmpty()
+                    val existingEvalDepth = s.liveEval?.depth ?: 0
+                    val acceptNewEval = hasScore && eval.depth >= existingEvalDepth
                     s.copy(
-                        liveEval = eval,
-                        lastDisplayedCpWhite = if (hasScore) eval.scoreCpWhite else s.lastDisplayedCpWhite,
-                        lastDisplayedMateWhite = if (hasScore) eval.mateWhite else s.lastDisplayedMateWhite,
+                        liveEval = if (acceptNewEval || !eval.isSearching && s.liveEval == null) eval else s.liveEval,
+                        lastDisplayedCpWhite = if (acceptNewEval) eval.scoreCpWhite else s.lastDisplayedCpWhite,
+                        lastDisplayedMateWhite = if (acceptNewEval) eval.mateWhite else s.lastDisplayedMateWhite,
                         evaluationsByPly = updatedEvals,
-                        evalWhiteCpTimeline = if (hasScore) {
+                        evalWhiteCpTimeline = if (acceptNewEval && !s.evalWhiteCpTimeline.containsKey(plyAtLaunch)) {
                             s.evalWhiteCpTimeline + (plyAtLaunch to eval.scoreCpWhite)
                         } else {
                             s.evalWhiteCpTimeline
                         },
-                        evalMateTimeline = if (hasScore) {
+                        evalMateTimeline = if (acceptNewEval && !s.evalMateTimeline.containsKey(plyAtLaunch)) {
                             s.evalMateTimeline + (plyAtLaunch to eval.mateWhite)
                         } else {
                             s.evalMateTimeline

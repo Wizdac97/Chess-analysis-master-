@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -64,19 +65,22 @@ fun EvaluationBar(
 
     val animatedWhiteFraction by animateFloatAsState(
         targetValue = whiteFraction,
-        animationSpec = tween(durationMillis = 300)
+        animationSpec = tween(durationMillis = 280)
     )
 
     val evalLabel = formatCompactEval(scoreCpWhite, mateWhite)
     val whiteLeads = (mateWhite != null && mateWhite > 0) ||
         (mateWhite == null && (scoreCpWhite ?: 0) >= 0)
 
+    val darkGradient = Brush.verticalGradient(listOf(Color(0xFF1D1B18), Color(0xFF2D2A26)))
+    val lightGradient = Brush.verticalGradient(listOf(Color(0xFFFAF7F0), Color(0xFFE7E1D5)))
+
     Box(
         modifier = modifier
-            .width(28.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .border(1.dp, Color(0xFF44403A), RoundedCornerShape(6.dp))
-            .background(Color(0xFF262421))
+            .width(30.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .border(1.5.dp, Color(0xFF3A3630), RoundedCornerShape(8.dp))
+            .background(Color(0xFF23201C))
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (isFlipped) {
@@ -84,40 +88,50 @@ fun EvaluationBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(animatedWhiteFraction)
-                        .background(Color(0xFFF3F0EA))
+                        .background(lightGradient)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f - animatedWhiteFraction)
-                        .background(Color(0xFF2D2B28))
+                        .background(darkGradient)
                 )
             } else {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f - animatedWhiteFraction)
-                        .background(Color(0xFF2D2B28))
+                        .background(darkGradient)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(animatedWhiteFraction)
-                        .background(Color(0xFFF3F0EA))
+                        .background(lightGradient)
                 )
             }
         }
 
+        // Crisp 0.00 equilibrium tick line at midpoint
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Color(0x668C867B))
+        )
+
         val showAtBottom = if (isFlipped) !whiteLeads else whiteLeads
         Text(
             text = evalLabel,
-            color = if (whiteLeads) Color(0xFF1E1D1B) else Color(0xFFF3F0EA),
-            fontSize = 8.sp,
+            color = if (whiteLeads) Color(0xFF1A1917) else Color(0xFFF5F2EB),
+            fontSize = 9.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
+            softWrap = false,
             modifier = Modifier
                 .align(if (showAtBottom) Alignment.BottomCenter else Alignment.TopCenter)
-                .padding(vertical = 4.dp)
+                .padding(vertical = 4.dp, horizontal = 1.dp)
         )
     }
 }
@@ -135,11 +149,11 @@ fun MoveCoachBanner(
     val accentColor = moveEval?.classification?.let { Color(it.badgeArgb) } ?: Color(0xFF81B64C)
 
     Surface(
-        color = Color(0xFF24221F),
-        shape = RoundedCornerShape(10.dp),
+        color = Color(0xFF22201D),
+        shape = RoundedCornerShape(12.dp),
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, Color(0xFF33302B), RoundedCornerShape(10.dp))
+            .border(1.dp, Color(0xFF36322C), RoundedCornerShape(12.dp))
     ) {
         Row(modifier = Modifier.height(IntrinsicSize.Min)) {
             Box(
@@ -151,7 +165,7 @@ fun MoveCoachBanner(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 11.dp, vertical = 9.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -171,8 +185,8 @@ fun MoveCoachBanner(
                                 "${(currentPly + 1) / 2}..."
                             }
                             Text(
-                                text = "$movePrefix ${moveEval.san} is ${moveEval.classification.displayName}",
-                                color = Color(0xFFF5F3EE),
+                                text = "$movePrefix ${moveEval.san} • ${moveEval.classification.displayName}",
+                                color = Color(0xFFF6F4EE),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 maxLines = 1,
@@ -185,7 +199,7 @@ fun MoveCoachBanner(
                                 "${(currentPly + 1) / 2}..."
                             }
                             Text(
-                                text = "$movePrefix $currentMoveSan • Analyzing position…",
+                                text = "$movePrefix $currentMoveSan • Evaluating…",
                                 color = Color(0xFFDCD8CE),
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
@@ -207,8 +221,9 @@ fun MoveCoachBanner(
                     if (evalText.isNotEmpty() || depthText.isNotEmpty()) {
                         Spacer(modifier = Modifier.width(6.dp))
                         Surface(
-                            color = Color(0xFF181714),
-                            shape = RoundedCornerShape(6.dp)
+                            color = Color(0xFF171613),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier.border(1.dp, Color(0xFF2F2C27), RoundedCornerShape(7.dp))
                         ) {
                             Text(
                                 text = listOf(evalText, depthText).filter { it.isNotEmpty() }.joinToString(" • "),
@@ -217,17 +232,17 @@ fun MoveCoachBanner(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
                         }
                     }
                 }
 
                 if (moveEval != null) {
-                    Spacer(modifier = Modifier.height(5.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = moveEval.explanation,
-                        color = Color(0xFFC5C0B6),
+                        color = Color(0xFFC9C4B9),
                         fontSize = 12.sp,
                         lineHeight = 16.sp
                     )
@@ -235,31 +250,35 @@ fun MoveCoachBanner(
 
                 val pvPreview = buildPvSanPreview(position, liveEval?.topLine?.pvUci)
                 if (pvPreview.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(7.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(Color(0xFF191714))
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
                         Text(
                             text = "Best line: $pvPreview",
-                            color = Color(0xFF9C968B),
+                            color = Color(0xFFA9A297),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        val bestUci = liveEval?.bestMoveUci
+                        val bestUci = liveEval?.bestMoveUci?.takeIf { position.uciToMove(it) != null }
                         if (bestUci != null && onPlayBestMove != null) {
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Surface(
-                                color = Color(0xFF364B29),
+                                color = Color(0xFF45662B),
                                 shape = RoundedCornerShape(6.dp),
                                 modifier = Modifier.clickable { onPlayBestMove(bestUci) }
                             ) {
                                 Text(
                                     text = "Play Best",
-                                    color = Color(0xFFC8EC9D),
+                                    color = Color(0xFFE7F7D4),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -305,12 +324,12 @@ fun EvaluationSparklineGraph(
     if (totalPlies <= 0) return
 
     Surface(
-        color = Color(0xFF201E1B),
-        shape = RoundedCornerShape(8.dp),
+        color = Color(0xFF1D1B18),
+        shape = RoundedCornerShape(10.dp),
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .border(1.dp, Color(0xFF2E2B27), RoundedCornerShape(8.dp))
+            .height(48.dp)
+            .border(1.dp, Color(0xFF33302A), RoundedCornerShape(10.dp))
     ) {
         Canvas(
             modifier = Modifier
@@ -325,10 +344,22 @@ fun EvaluationSparklineGraph(
         ) {
             val midY = size.height / 2f
             drawLine(
-                color = Color(0xFF47433D),
+                color = Color(0xFF2B2823),
+                start = Offset(0f, size.height * 0.25f),
+                end = Offset(size.width, size.height * 0.25f),
+                strokeWidth = 1f
+            )
+            drawLine(
+                color = Color(0xFF2B2823),
+                start = Offset(0f, size.height * 0.75f),
+                end = Offset(size.width, size.height * 0.75f),
+                strokeWidth = 1f
+            )
+            drawLine(
+                color = Color(0xFF4F4B44),
                 start = Offset(0f, midY),
                 end = Offset(size.width, midY),
-                strokeWidth = 1.5f
+                strokeWidth = 1.6f
             )
 
             val points = mutableListOf<Offset>()
@@ -355,11 +386,11 @@ fun EvaluationSparklineGraph(
                 areaPath.lineTo(points.last().x, midY)
                 areaPath.close()
 
-                drawPath(areaPath, color = Color(0xFFEBE7DE).copy(alpha = 0.22f))
+                drawPath(areaPath, color = Color(0xFFF0EDE5).copy(alpha = 0.24f))
                 drawPath(
                     linePath,
-                    color = Color(0xFFEBE7DE),
-                    style = Stroke(width = 2.4f, cap = StrokeCap.Round)
+                    color = Color(0xFFF0EDE5),
+                    style = Stroke(width = 2.6f, cap = StrokeCap.Round)
                 )
             }
 
@@ -368,6 +399,7 @@ fun EvaluationSparklineGraph(
                         MoveClassification.BRILLIANT,
                         MoveClassification.GREAT,
                         MoveClassification.MISTAKE,
+                        MoveClassification.MISS,
                         MoveClassification.BLUNDER
                     )
                 ) {
@@ -379,8 +411,13 @@ fun EvaluationSparklineGraph(
                     val x = (ply.toFloat() / totalPlies.toFloat()) * size.width
                     val y = (1f - wp) * size.height
                     drawCircle(
+                        color = Color(0xFF161512),
+                        radius = 5.8f,
+                        center = Offset(x, y)
+                    )
+                    drawCircle(
                         color = Color(result.classification.badgeArgb),
-                        radius = 4.5f,
+                        radius = 4.2f,
                         center = Offset(x, y)
                     )
                 }
@@ -391,7 +428,12 @@ fun EvaluationSparklineGraph(
                 color = Color(0xFF9AC76B),
                 start = Offset(cursorX, 0f),
                 end = Offset(cursorX, size.height),
-                strokeWidth = 2.5f
+                strokeWidth = 2.6f
+            )
+            drawCircle(
+                color = Color(0xFF9AC76B),
+                radius = 4f,
+                center = Offset(cursorX, 4f)
             )
         }
     }
