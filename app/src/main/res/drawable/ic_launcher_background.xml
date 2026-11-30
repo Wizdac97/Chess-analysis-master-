@@ -1,14 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Deep emerald-obsidian radial background -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="50"
+                android:centerY="48"
+                android:gradientRadius="72"
+                android:type="radial">
+                <item android:color="#283529" android:offset="0.0" />
+                <item android:color="#19211B" android:offset="0.6" />
+                <item android:color="#111412" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle chessboard checkerboard motif -->
     <path
-        android:fillColor="#1F2421"
-        android:pathData="M0,0h108v108h-108z" />
+        android:fillAlpha="0.16"
+        android:fillColor="#779556"
+        android:pathData="M0,0h54v54h-54zM54,54h54v54h-54z" />
+
+    <!-- Soft cyan glow behind Brilliant badge region -->
     <path
-        android:fillColor="#769656"
-        android:pathData="M0,0h54v54h-54zM54,54h54v54h-54z"
-        android:fillAlpha="0.22" />
+        android:fillAlpha="0.24"
+        android:pathData="M73,31m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="73"
+                android:centerY="31"
+                android:gradientRadius="24"
+                android:type="radial">
+                <item android:color="#26D7CE" android:offset="0.0" />
+                <item android:color="#0026D7CE" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
 </vector>

@@ -3,7 +3,6 @@ package com.offlinechess.review.ui
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -27,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -35,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -112,9 +111,7 @@ fun ChessBoardView(
     Box(
         modifier = modifier
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(10.dp))
-            .border(1.5.dp, Color(0xFF3A3630), RoundedCornerShape(10.dp))
-            .background(Color(0xFF1A1916))
+            .background(Color(boardTheme.darkSquareArgb))
     ) {
         Canvas(
             modifier = Modifier
@@ -182,7 +179,7 @@ fun ChessBoardView(
             val darkColor = Color(boardTheme.darkSquareArgb)
             val highlightColor = Color(boardTheme.highlightArgb)
 
-            // 1. Draw 64 squares & highlights
+            // 1. 64 Squares & last move / selection / check highlights
             for (rank in 0..7) {
                 for (file in 0..7) {
                     val sq = Square.of(file, rank)
@@ -197,14 +194,14 @@ fun ChessBoardView(
 
                     if (lastMove != null && (sq == lastMove.from || sq == lastMove.to)) {
                         drawRect(
-                            color = highlightColor.copy(alpha = 0.55f),
+                            color = highlightColor.copy(alpha = 0.52f),
                             topLeft = topLeft,
                             size = Size(sqSize, sqSize)
                         )
                     }
                     if (sq == selectedSq || sq == dragFromSq) {
                         drawRect(
-                            color = Color(0xFFF6F669).copy(alpha = 0.58f),
+                            color = Color(0xFFF6F669).copy(alpha = 0.62f),
                             topLeft = topLeft,
                             size = Size(sqSize, sqSize)
                         )
@@ -227,7 +224,7 @@ fun ChessBoardView(
                 }
             }
 
-            // 2. Coordinates along left & bottom edge
+            // 2. Clean Chess.com corner rank & file coordinates
             labelPaint.textSize = sqSize * 0.19f
             for (row in 0..7) {
                 val rankChar = if (isFlipped) ('1'.code + row).toChar() else ('8'.code - row).toChar()
@@ -238,7 +235,7 @@ fun ChessBoardView(
                     canvas.nativeCanvas.drawText(
                         rankChar.toString(),
                         sqSize * 0.07f,
-                        row * sqSize + sqSize * 0.24f,
+                        row * sqSize + sqSize * 0.23f,
                         labelPaint
                     )
                 }
@@ -251,7 +248,7 @@ fun ChessBoardView(
                 drawIntoCanvas { canvas ->
                     canvas.nativeCanvas.drawText(
                         fileChar.toString(),
-                        (col + 1) * sqSize - sqSize * 0.20f,
+                        (col + 1) * sqSize - sqSize * 0.19f,
                         8f * sqSize - sqSize * 0.08f,
                         labelPaint
                     )
@@ -266,7 +263,7 @@ fun ChessBoardView(
                 drawPiece(piece, Offset(col * sqSize, row * sqSize), sqSize)
             }
 
-            // 4. Legal target move dots / capture rings
+            // 4. Legal move target dots / capture rings
             for (targetSq in activeTargets) {
                 val (col, row) = squareToGrid(targetSq, isFlipped)
                 val center = Offset((col + 0.5f) * sqSize, (row + 0.5f) * sqSize)
@@ -275,7 +272,7 @@ fun ChessBoardView(
                         color = Color(0xFF1F1F1F).copy(alpha = 0.28f),
                         radius = sqSize * 0.43f,
                         center = center,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = sqSize * 0.09f)
+                        style = Stroke(width = sqSize * 0.09f)
                     )
                 } else {
                     drawCircle(
@@ -286,7 +283,7 @@ fun ChessBoardView(
                 }
             }
 
-            // 5. Real-time Stockfish PV arrows
+            // 5. Real-time Stockfish PV arrows (verified legal in current position)
             if (showBestMoveArrow) {
                 secondMovePair?.takeIf { it != bestMovePair }?.let { (from, to) ->
                     drawBoardArrow(
@@ -299,47 +296,43 @@ fun ChessBoardView(
                     )
                 }
                 bestMovePair?.let { (from, to) ->
+                    val arrowColor = if (lastMoveClassification != null && lastMoveClassification !in listOf(
+                            MoveClassification.BEST,
+                            MoveClassification.GREAT,
+                            MoveClassification.BRILLIANT,
+                            MoveClassification.BOOK
+                        )
+                    ) {
+                        Color(0xFF81B64C).copy(alpha = 0.88f)
+                    } else {
+                        Color(0xFFF5A623).copy(alpha = 0.86f)
+                    }
                     drawBoardArrow(
                         fromSq = from,
                         toSq = to,
                         sqSize = sqSize,
                         isFlipped = isFlipped,
-                        color = Color(0xFF81B64C).copy(alpha = 0.84f),
-                        strokeFraction = 0.18f
+                        color = arrowColor,
+                        strokeFraction = 0.17f
                     )
                 }
             }
 
-            // 6. Chess.com-style classification badge on destination square of last move
+            // 6. Chess.com-style classification badge on top-right corner of destination square
             if (lastMove != null && lastMoveClassification != null) {
                 val (col, row) = squareToGrid(lastMove.to, isFlipped)
-                val badgeRadius = sqSize * 0.22f
+                val badgeRadius = sqSize * 0.21f
                 val badgeCenter = Offset(
-                    x = (col + 1f) * sqSize - badgeRadius * 0.85f,
-                    y = row * sqSize + badgeRadius * 0.85f
+                    x = (col + 1f) * sqSize - badgeRadius * 0.72f,
+                    y = row * sqSize + badgeRadius * 0.72f
                 )
-                drawCircle(
-                    color = Color(0xFF161512),
-                    radius = badgeRadius * 1.12f,
-                    center = badgeCenter
-                )
-                drawCircle(
-                    color = Color(lastMoveClassification.badgeArgb),
+                drawClassificationBadge(
+                    classification = lastMoveClassification,
+                    center = badgeCenter,
                     radius = badgeRadius,
-                    center = badgeCenter
+                    textPaint = badgeTextPaint,
+                    drawHalo = true
                 )
-                badgeTextPaint.color = Color(lastMoveClassification.textArgb).toArgb()
-                badgeTextPaint.textSize = badgeRadius * 1.18f
-                val fm = badgeTextPaint.fontMetrics
-                val textY = badgeCenter.y - (fm.ascent + fm.descent) / 2f
-                drawIntoCanvas { canvas ->
-                    canvas.nativeCanvas.drawText(
-                        lastMoveClassification.symbol,
-                        badgeCenter.x,
-                        textY,
-                        badgeTextPaint
-                    )
-                }
             }
 
             // 7. Dragged piece under finger
@@ -444,15 +437,6 @@ private fun DrawScope.drawBoardArrow(
         close()
     }
 
-    // Subtle dark contrast outline so green/blue engine arrows read cleanly over any square
-    val shadowColor = Color(0x4D0F0E0C)
-    drawLine(
-        color = shadowColor,
-        start = start,
-        end = shaftEnd,
-        strokeWidth = sqSize * (strokeFraction + 0.035f),
-        cap = StrokeCap.Round
-    )
     drawLine(
         color = color,
         start = start,
@@ -460,7 +444,6 @@ private fun DrawScope.drawBoardArrow(
         strokeWidth = sqSize * strokeFraction,
         cap = StrokeCap.Round
     )
-    drawPath(head, color = shadowColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = sqSize * 0.03f))
     drawPath(head, color = color)
 }
 

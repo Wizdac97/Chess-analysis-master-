@@ -22,13 +22,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Divider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,10 +38,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,8 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.offlinechess.review.chess.GameStatus
 import com.offlinechess.review.chess.PieceColor
-import com.offlinechess.review.chess.PieceType
-import com.offlinechess.review.engine.EngineAvailability
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun ChessReviewScreen(
@@ -63,6 +64,7 @@ fun ChessReviewScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
 
+    var showGamesMenuDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showSamplesDialog by remember { mutableStateOf(false) }
     var showEngineDialog by remember { mutableStateOf(false) }
@@ -72,194 +74,108 @@ fun ChessReviewScreen(
         GameReportScreen(
             state = state,
             onBackToBoard = { viewModel.closeReportScreen() },
-            onRunFullReview = { viewModel.startFullGameReview() },
-            onJumpToMove = { viewModel.jumpToPlyFromReport(it) }
+            onStartReview = { viewModel.startInteractiveReviewFromReport() },
+            onJumpToMove = { viewModel.jumpToPlyFromReport(it) },
+            onOpenGames = { showGamesMenuDialog = true },
+            onOpenSettings = { showEngineDialog = true }
         )
-        return
-    }
+    } else {
+        val activeNode = state.moves.getOrNull(state.currentPly - 1)
+        val activeEval = if (state.currentPly > 0) state.evaluationsByPly[state.currentPly] else null
 
-    val activeNode = state.moves.getOrNull(state.currentPly - 1)
-    val activeEval = if (state.currentPly > 0) state.evaluationsByPly[state.currentPly] else null
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF262421))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // 1. Clean Chess.com Top Bar
+                ChessComTopBar(
+                    title = "Game Review",
+                    onBack = { viewModel.openReportScreen() },
+                    onOpenGames = { showGamesMenuDialog = true },
+                    onOpenSettings = { showEngineDialog = true }
+                )
 
-    val topIsWhite = state.isFlipped
-    val topName = if (topIsWhite) state.whitePlayer else state.blackPlayer
-    val topElo = if (topIsWhite) state.whiteElo else state.blackElo
-    val bottomName = if (topIsWhite) state.blackPlayer else state.whitePlayer
-    val bottomElo = if (topIsWhite) state.blackElo else state.whiteElo
+                // Slim background review progress indicator
+                if (state.isFullReviewRunning) {
+                    val progress = if (state.reviewTotalPlies > 0) {
+                        state.reviewProgressPly.toFloat() / state.reviewTotalPlies.toFloat()
+                    } else 0f
+                    LinearProgressIndicator(
+                        progress = progress,
+                        color = Color(0xFF81B64C),
+                        trackColor = Color(0xFF1D1B18),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                    )
+                }
 
-    val topClock = lastClockForSide(state.moves, state.currentPly, topIsWhite)
-    val bottomClock = lastClockForSide(state.moves, state.currentPly, !topIsWhite)
-
-    val topCaptured = if (topIsWhite) state.capturedMaterial.capturedByWhite else state.capturedMaterial.capturedByBlack
-    val bottomCaptured = if (topIsWhite) state.capturedMaterial.capturedByBlack else state.capturedMaterial.capturedByWhite
-    val lead = state.capturedMaterial.whiteMaterialLeadPawns
-    val topLead = if (topIsWhite && lead > 0) lead else if (!topIsWhite && lead < 0) -lead else 0
-    val bottomLead = if (!topIsWhite && lead > 0) lead else if (topIsWhite && lead < 0) -lead else 0
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF161512))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Dedicated Chess.com-style Top App Bar (safely below Android status bar)
-            Surface(
-                color = Color(0xFF1D1B18),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
+                // Variation / Status pill when exploring custom lines or showing warnings
+                if (state.statusBannerMessage != null || state.isBranchedVariation) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .background(Color(0xFF312E29))
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = state.statusBannerMessage
+                                ?: "Previewing custom continuation",
+                            color = Color(0xFFEAE5DB),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (state.isBranchedVariation) {
                             Text(
-                                text = "BRILLIANT ANALYSER",
-                                color = Color(0xFF5EC2B6),
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 9.sp,
-                                letterSpacing = 0.8.sp,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = state.gameTitle,
-                                color = Color(0xFFF5F3EE),
+                                text = "Back to Game",
+                                color = Color(0xFF9AC76B),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val openingText = state.openingInfo?.let {
-                                listOf(it.eco, it.name).filter { part -> part.isNotBlank() }.joinToString(" • ")
-                            } ?: "Offline Stockfish 19 Engine"
-                            Text(
-                                text = openingText,
-                                color = Color(0xFFA7A197),
                                 fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier
+                                    .clickable { viewModel.returnToMainlineGame() }
+                                    .padding(start = 10.dp)
                             )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            HeaderActionChip(
-                                label = if (state.engineAvailability is EngineAvailability.Available) "● SF" else "No SF",
-                                accentColor = if (state.engineAvailability is EngineAvailability.Available) {
-                                    Color(0xFF39522B)
-                                } else {
-                                    Color(0xFF6B421D)
-                                },
-                                textColor = if (state.engineAvailability is EngineAvailability.Available) {
-                                    Color(0xFFC5EB9E)
-                                } else {
-                                    Color(0xFFFFD199)
-                                },
-                                onClick = { showEngineDialog = true }
-                            )
-                            HeaderActionChip(
-                                label = if (state.isSoundEnabled) "SFX" else "Mute",
-                                accentColor = if (state.isSoundEnabled) Color(0xFF2B2824) else Color(0xFF3A2825),
-                                onClick = { viewModel.toggleSound() }
-                            )
-                            HeaderActionChip(
-                                label = "Games",
-                                onClick = { showSamplesDialog = true }
-                            )
-                            HeaderActionChip(
-                                label = "Import",
-                                accentColor = Color(0xFF7CB342),
-                                textColor = Color(0xFFFFFFFF),
-                                onClick = { showImportDialog = true }
-                            )
-                        }
-                    }
-                    Divider(color = Color(0xFF2A2723), thickness = 1.dp)
-                }
-            }
-
-            // 2. Scrollable Review Body
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                if (state.statusBannerMessage != null || state.isBranchedVariation) {
-                    Surface(
-                        color = Color(0xFF2B2720),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, Color(0xFF3E382E), RoundedCornerShape(8.dp))
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                        ) {
+                        } else {
                             Text(
-                                text = state.statusBannerMessage
-                                    ?: "Exploring custom line from move ${(state.currentPly + 1) / 2}",
-                                color = Color(0xFFE7DFCF),
+                                text = "Dismiss",
+                                color = Color(0xFFB3ADA2),
                                 fontSize = 11.sp,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .clickable { viewModel.dismissBanner() }
+                                    .padding(start = 10.dp)
                             )
-                            if (state.isBranchedVariation) {
-                                Text(
-                                    text = "Back to Game",
-                                    color = Color(0xFF9AC76B),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier
-                                        .clickable { viewModel.returnToMainlineGame() }
-                                        .padding(start = 8.dp)
-                                )
-                            } else {
-                                Text(
-                                    text = "Dismiss",
-                                    color = Color(0xFFA7A197),
-                                    fontSize = 11.sp,
-                                    modifier = Modifier
-                                        .clickable { viewModel.dismissBanner() }
-                                        .padding(start = 8.dp)
-                                )
-                            }
                         }
                     }
                 }
 
-                // Top Player Bar with captured pieces & material advantage
-                PlayerHeaderBar(
-                    name = topName,
-                    elo = topElo,
-                    isWhite = topIsWhite,
-                    isTurn = (state.currentPosition.sideToMove == PieceColor.WHITE) == topIsWhite,
-                    capturedPieces = topCaptured,
-                    materialLead = topLead,
-                    clockText = topClock,
-                    statusBadge = if (state.gameStatus != GameStatus.IN_PROGRESS &&
-                        (state.currentPosition.sideToMove == PieceColor.WHITE) == topIsWhite
-                    ) statusLabel(state.gameStatus) else null
+                Spacer(modifier = Modifier.weight(0.3f))
+
+                // 2. Coach Avatar + Crisp White Reasoning Speech Bubble
+                MoveCoachBanner(
+                    currentMoveSan = activeNode?.san,
+                    currentPly = state.currentPly,
+                    moveEval = activeEval,
+                    liveEval = state.liveEval,
+                    position = state.currentPosition,
+                    onPlayBestMove = { bestUci ->
+                        val mv = state.currentPosition.uciToMove(bestUci)
+                        if (mv != null) viewModel.tryUserMove(mv.from, mv.to)
+                    }
                 )
 
-                // Board + Smooth Evaluation Bar
+                // 3. Edge-to-Edge Eval Bar + 1:1 Chessboard
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     EvaluationBar(
@@ -289,180 +205,60 @@ fun ChessReviewScreen(
                     )
                 }
 
-                // Bottom Player Bar
-                PlayerHeaderBar(
-                    name = bottomName,
-                    elo = bottomElo,
-                    isWhite = !topIsWhite,
-                    isTurn = (state.currentPosition.sideToMove == PieceColor.WHITE) != topIsWhite,
-                    capturedPieces = bottomCaptured,
-                    materialLead = bottomLead,
-                    clockText = bottomClock,
-                    statusBadge = if (state.gameStatus != GameStatus.IN_PROGRESS &&
-                        (state.currentPosition.sideToMove == PieceColor.WHITE) != topIsWhite
-                    ) statusLabel(state.gameStatus) else null
-                )
+                // 4. Compact Match & Material Summary Strip
+                MatchInfoStrip(state = state)
 
-                // Chess.com Coach & Classification Card
-                MoveCoachBanner(
-                    currentMoveSan = activeNode?.san,
-                    currentPly = state.currentPly,
-                    moveEval = activeEval,
-                    liveEval = state.liveEval,
-                    position = state.currentPosition,
-                    onPlayBestMove = { bestUci ->
-                        val mv = state.currentPosition.uciToMove(bestUci)
-                        if (mv != null) viewModel.tryUserMove(mv.from, mv.to)
-                    }
-                )
+                Spacer(modifier = Modifier.weight(0.7f))
 
-                // Game Review Progress Bar
-                if (state.isFullReviewRunning) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        val progress = if (state.reviewTotalPlies > 0) {
-                            state.reviewProgressPly.toFloat() / state.reviewTotalPlies.toFloat()
-                        } else 0f
-                        LinearProgressIndicator(
-                            progress = progress,
-                            color = Color(0xFF81B64C),
-                            trackColor = Color(0xFF2D2A26),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                        )
-                        Text(
-                            text = "Reviewing game with Stockfish 19: ${state.reviewProgressPly} / ${state.reviewTotalPlies} plies",
-                            color = Color(0xFF9AC76B),
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-
-                // Evaluation Graph
-                EvaluationSparklineGraph(
-                    totalPlies = state.moves.size,
-                    currentPly = state.currentPly,
-                    cpTimeline = state.evalWhiteCpTimeline,
-                    mateTimeline = state.evalMateTimeline,
-                    evaluationsByPly = state.evaluationsByPly,
-                    onSelectPly = { viewModel.jumpToPly(it) }
-                )
-
-                // Badged Move Strip
+                // 5. Chess.com Horizontal Move Carousel
                 MoveListStrip(
                     moves = state.moves,
                     currentPly = state.currentPly,
                     evaluationsByPly = state.evaluationsByPly,
-                    onSelectPly = { viewModel.jumpToPly(it) }
+                    onSelectPly = { viewModel.jumpToPly(it) },
+                    onStepBackward = { viewModel.stepBackward() },
+                    onStepForward = { viewModel.stepForward() }
                 )
 
-                // Vector Playback Controls
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    NavGlyphButton(
-                        glyph = NavGlyph.FIRST,
-                        enabled = state.currentPly > 0,
-                        modifier = Modifier.weight(1f)
-                    ) { viewModel.jumpToStart() }
-                    NavGlyphButton(
-                        glyph = NavGlyph.PREV,
-                        enabled = state.currentPly > 0,
-                        modifier = Modifier.weight(1f)
-                    ) { viewModel.stepBackward() }
-                    NavGlyphButton(
-                        glyph = if (state.isAutoPlaying) NavGlyph.PAUSE else NavGlyph.PLAY,
-                        enabled = state.moves.isNotEmpty(),
-                        highlighted = state.isAutoPlaying,
-                        modifier = Modifier.weight(1.25f)
-                    ) { viewModel.toggleAutoPlay() }
-                    NavGlyphButton(
-                        glyph = NavGlyph.NEXT,
-                        enabled = state.currentPly < state.moves.size,
-                        modifier = Modifier.weight(1f)
-                    ) { viewModel.stepForward() }
-                    NavGlyphButton(
-                        glyph = NavGlyph.LAST,
-                        enabled = state.currentPly < state.moves.size,
-                        modifier = Modifier.weight(1f)
-                    ) { viewModel.jumpToEnd() }
-                }
-
-                // Single-line Action Bar (no wrapping)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Button(
-                        onClick = { viewModel.startFullGameReview() },
-                        enabled = state.moves.isNotEmpty() && !state.isFullReviewRunning,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF81B64C)),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .weight(1.3f)
-                            .height(38.dp)
-                    ) {
-                        Text(
-                            text = if (state.isFullReviewRunning) "Analyzing" else "Review",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                // 6. 4-Button Bottom Action Bar (Show, Best, Report, Next)
+                BottomReviewBar(
+                    showBestActive = state.showBestMoveArrow,
+                    canShowLine = state.liveEval?.bestMoveUci != null,
+                    hasNextMove = state.currentPly < state.moves.size,
+                    hasMoves = state.moves.isNotEmpty(),
+                    onShowClick = { viewModel.showBestLineMove() },
+                    onBestClick = { viewModel.toggleBestMoveArrow() },
+                    onReportClick = { viewModel.openReportScreen() },
+                    onNextClick = {
+                        when {
+                            state.moves.isEmpty() -> showGamesMenuDialog = true
+                            state.currentPly < state.moves.size -> viewModel.stepForward()
+                            else -> viewModel.openReportScreen()
+                        }
                     }
-                    ToggleToolButton(
-                        label = "Flip",
-                        active = state.isFlipped,
-                        modifier = Modifier.weight(0.8f)
-                    ) { viewModel.toggleFlipBoard() }
-                    ToggleToolButton(
-                        label = "Arrows",
-                        active = state.showBestMoveArrow,
-                        modifier = Modifier.weight(0.95f)
-                    ) { viewModel.toggleBestMoveArrow() }
-                    ToggleToolButton(
-                        label = "vs SF",
-                        active = state.playVsEngine,
-                        modifier = Modifier.weight(0.85f)
-                    ) { viewModel.togglePlayVsEngine() }
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    ToggleToolButton(
-                        label = "New Board",
-                        active = false,
-                        modifier = Modifier.weight(1f)
-                    ) { viewModel.startNewFreeBoard() }
-                    ToggleToolButton(
-                        label = "Import PGN",
-                        active = false,
-                        modifier = Modifier.weight(1f)
-                    ) { showImportDialog = true }
-                    val hasCompletedReport = state.reviewSummary != null && state.moves.isNotEmpty()
-                    ToggleToolButton(
-                        label = "Report",
-                        active = hasCompletedReport,
-                        activeBg = Color(0xFF1E4845),
-                        activeText = Color(0xFF8BEBE4),
-                        modifier = Modifier.weight(1f)
-                    ) { viewModel.openReportScreen() }
-                }
+                )
             }
         }
     }
 
+    // Shared Dialogs available from both Board & Report screens
     state.pendingPromotion?.let {
         PromotionPickerDialog(
             color = state.currentPosition.sideToMove,
             onSelect = { viewModel.confirmPromotion(it) },
             onDismiss = { viewModel.cancelPromotion() }
+        )
+    }
+
+    if (showGamesMenuDialog) {
+        GamesMenuDialog(
+            onDismiss = { showGamesMenuDialog = false },
+            onOpenImport = { showImportDialog = true },
+            onOpenSamples = { showSamplesDialog = true },
+            onNewBoard = { viewModel.startNewFreeBoard() },
+            onJumpToStart = { viewModel.jumpToStart() },
+            onJumpToEnd = { viewModel.jumpToEnd() },
+            hasMoves = state.moves.isNotEmpty()
         )
     }
 
@@ -494,286 +290,322 @@ fun ChessReviewScreen(
         EngineInfoDialog(
             availability = state.engineAvailability,
             analysisSpeed = state.analysisSpeed,
+            boardTheme = state.boardTheme,
+            isFlipped = state.isFlipped,
+            isSoundEnabled = state.isSoundEnabled,
+            playVsEngine = state.playVsEngine,
             onCycleSpeed = { viewModel.cycleAnalysisSpeed() },
             onCycleTheme = { viewModel.cycleBoardTheme() },
+            onFlipBoard = { viewModel.toggleFlipBoard() },
+            onToggleSound = { viewModel.toggleSound() },
+            onTogglePlayVsSf = { viewModel.togglePlayVsEngine() },
+            onReAnalyze = { viewModel.startFullGameReview() },
             onDismiss = { showEngineDialog = false }
         )
     }
 }
 
-private enum class NavGlyph {
-    FIRST, PREV, PLAY, PAUSE, NEXT, LAST
-}
-
 @Composable
-private fun NavGlyphButton(
-    glyph: NavGlyph,
-    enabled: Boolean,
-    highlighted: Boolean = false,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        color = when {
-            highlighted -> Color(0xFF4B6435)
-            enabled -> Color(0xFF282521)
-            else -> Color(0xFF1B1916)
-        },
-        shape = RoundedCornerShape(9.dp),
-        modifier = modifier
-            .height(40.dp)
-            .border(
-                width = 1.dp,
-                color = when {
-                    highlighted -> Color(0xFF81B64C)
-                    enabled -> Color(0xFF38342E)
-                    else -> Color(0xFF24221E)
-                },
-                shape = RoundedCornerShape(9.dp)
-            )
-            .clickable(enabled = enabled, onClick = onClick)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            val iconColor = if (enabled) Color(0xFFF3EFE8) else Color(0xFF5D5850)
-            Canvas(modifier = Modifier.size(16.dp)) {
-                val w = size.width
-                val h = size.height
-                val stroke = Stroke(width = 2.4f, cap = StrokeCap.Round)
-                when (glyph) {
-                    NavGlyph.FIRST -> {
-                        drawLine(iconColor, Offset(w * 0.22f, h * 0.18f), Offset(w * 0.22f, h * 0.82f), 2.6f, StrokeCap.Round)
-                        val p = Path().apply {
-                            moveTo(w * 0.78f, h * 0.18f)
-                            lineTo(w * 0.34f, h * 0.50f)
-                            lineTo(w * 0.78f, h * 0.82f)
-                            close()
-                        }
-                        drawPath(p, iconColor)
-                    }
-                    NavGlyph.PREV -> {
-                        val p = Path().apply {
-                            moveTo(w * 0.70f, h * 0.18f)
-                            lineTo(w * 0.25f, h * 0.50f)
-                            lineTo(w * 0.70f, h * 0.82f)
-                        }
-                        drawPath(p, iconColor, style = stroke)
-                    }
-                    NavGlyph.PLAY -> {
-                        val p = Path().apply {
-                            moveTo(w * 0.26f, h * 0.15f)
-                            lineTo(w * 0.82f, h * 0.50f)
-                            lineTo(w * 0.26f, h * 0.85f)
-                            close()
-                        }
-                        drawPath(p, iconColor)
-                    }
-                    NavGlyph.PAUSE -> {
-                        drawLine(iconColor, Offset(w * 0.34f, h * 0.18f), Offset(w * 0.34f, h * 0.82f), 3.4f, StrokeCap.Round)
-                        drawLine(iconColor, Offset(w * 0.66f, h * 0.18f), Offset(w * 0.66f, h * 0.82f), 3.4f, StrokeCap.Round)
-                    }
-                    NavGlyph.NEXT -> {
-                        val p = Path().apply {
-                            moveTo(w * 0.30f, h * 0.18f)
-                            lineTo(w * 0.75f, h * 0.50f)
-                            lineTo(w * 0.30f, h * 0.82f)
-                        }
-                        drawPath(p, iconColor, style = stroke)
-                    }
-                    NavGlyph.LAST -> {
-                        drawLine(iconColor, Offset(w * 0.78f, h * 0.18f), Offset(w * 0.78f, h * 0.82f), 2.6f, StrokeCap.Round)
-                        val p = Path().apply {
-                            moveTo(w * 0.22f, h * 0.18f)
-                            lineTo(w * 0.66f, h * 0.50f)
-                            lineTo(w * 0.22f, h * 0.82f)
-                            close()
-                        }
-                        drawPath(p, iconColor)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeaderActionChip(
-    label: String,
-    accentColor: Color = Color(0xFF2D2A26),
-    textColor: Color = Color(0xFFF5F3EE),
-    onClick: () -> Unit
-) {
-    Surface(
-        color = accentColor,
-        shape = RoundedCornerShape(7.dp),
-        modifier = Modifier.clickable(onClick = onClick)
-    ) {
-        Text(
-            text = label,
-            color = textColor,
-            fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp)
-        )
-    }
-}
-
-@Composable
-private fun PlayerHeaderBar(
-    name: String,
-    elo: String?,
-    isWhite: Boolean,
-    isTurn: Boolean,
-    capturedPieces: List<PieceType>,
-    materialLead: Int,
-    clockText: String?,
-    statusBadge: String?
+internal fun ChessComTopBar(
+    title: String,
+    onBack: () -> Unit,
+    onOpenGames: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (isTurn) Color(0xFF25231F) else Color(0xFF1F1D1A))
-            .border(
-                width = if (isTurn) 1.2.dp else 1.dp,
-                color = if (isTurn) Color(0xFF6B8F49) else Color(0xFF2E2B26),
-                shape = RoundedCornerShape(10.dp)
-            )
-            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .height(50.dp)
+            .background(Color(0xFF262421))
+            .padding(horizontal = 8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
+        // Left Back Arrow
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onBack)
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(if (isWhite) Color(0xFFF4F1EB) else Color(0xFF2E2C28))
-                    .border(1.dp, if (isWhite) Color(0xFFCCC6BA) else Color(0xFF4D4942), RoundedCornerShape(5.dp))
-            ) {
-                Text(
-                    text = if (isWhite) "♔" else "♚",
-                    color = if (isWhite) Color(0xFF1C1B19) else Color(0xFFE7E2D8),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (elo != null) "$name ($elo)" else name,
-                        color = if (isTurn) Color(0xFFF7F4EC) else Color(0xFFB8B2A7),
-                        fontWeight = if (isTurn) FontWeight.Bold else FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (isTurn && statusBadge == null) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF81B64C))
-                        )
-                    }
+            Canvas(modifier = Modifier.size(20.dp)) {
+                val w = size.width
+                val h = size.height
+                val stroke = Stroke(width = 3.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                drawLine(Color(0xFFC2BFB8), Offset(w * 0.80f, h * 0.50f), Offset(w * 0.20f, h * 0.50f), 3.6f, StrokeCap.Round)
+                val head = Path().apply {
+                    moveTo(w * 0.48f, h * 0.22f)
+                    lineTo(w * 0.18f, h * 0.50f)
+                    lineTo(w * 0.48f, h * 0.78f)
                 }
-                if (capturedPieces.isNotEmpty() || materialLead > 0) {
-                    Spacer(modifier = Modifier.height(1.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (capturedPieces.isNotEmpty()) {
-                            Text(
-                                text = capturedPieces.joinToString("") { capturedSymbol(it) },
-                                color = Color(0xFFA7A197),
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (materialLead > 0) {
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Surface(
-                                color = Color(0xFF2D3C22),
-                                shape = RoundedCornerShape(4.dp)
-                            ) {
-                                Text(
-                                    text = "+$materialLead",
-                                    color = Color(0xFFA7DA70),
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 10.sp,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+                drawPath(head, color = Color(0xFFC2BFB8), style = stroke)
             }
         }
 
-        if (statusBadge != null) {
-            Surface(
-                color = Color(0xFFCA3431),
-                shape = RoundedCornerShape(6.dp)
+        Text(
+            text = title,
+            color = Color(0xFFF5F3EE),
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 19.sp,
+            maxLines = 1
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            // Board / Games & Import Magnifier Icon
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenGames)
             ) {
-                Text(
-                    text = statusBadge,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                )
+                Canvas(modifier = Modifier.size(21.dp)) {
+                    val c = Color(0xFFA7A39B)
+                    val cx = size.width * 0.44f
+                    val cy = size.height * 0.44f
+                    val r = size.minDimension * 0.31f
+                    drawCircle(color = c, radius = r, center = Offset(cx, cy), style = Stroke(width = 3.2f))
+                    // Tiny "+" inside lens for Import/Games
+                    drawLine(c, Offset(cx - r * 0.45f, cy), Offset(cx + r * 0.45f, cy), 2.5f, StrokeCap.Round)
+                    drawLine(c, Offset(cx, cy - r * 0.45f), Offset(cx, cy + r * 0.45f), 2.5f, StrokeCap.Round)
+                    drawLine(
+                        c,
+                        Offset(cx + r * 0.70f, cy + r * 0.70f),
+                        Offset(size.width * 0.88f, size.height * 0.88f),
+                        4.0f,
+                        StrokeCap.Round
+                    )
+                }
             }
-        } else if (clockText != null) {
-            Surface(
-                color = Color(0xFF151411),
-                shape = RoundedCornerShape(6.dp),
-                modifier = Modifier.border(1.dp, Color(0xFF2E2B26), RoundedCornerShape(6.dp))
+
+            // Settings Gear Icon
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenSettings)
             ) {
-                Text(
-                    text = clockText,
-                    color = Color(0xFFEAE6DC),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                )
+                Canvas(modifier = Modifier.size(21.dp)) {
+                    val c = Color(0xFFA7A39B)
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val outerR = size.minDimension * 0.40f
+                    val innerR = size.minDimension * 0.17f
+                    for (i in 0 until 8) {
+                        val a = i * Math.PI / 4.0
+                        val sx = (center.x + cos(a) * outerR * 0.68f).toFloat()
+                        val sy = (center.y + sin(a) * outerR * 0.68f).toFloat()
+                        val ex = (center.x + cos(a) * outerR * 1.04f).toFloat()
+                        val ey = (center.y + sin(a) * outerR * 1.04f).toFloat()
+                        drawLine(c, Offset(sx, sy), Offset(ex, ey), 4.2f, StrokeCap.Round)
+                    }
+                    drawCircle(color = c, radius = outerR * 0.68f, center = center, style = Stroke(width = 4.2f))
+                    drawCircle(color = Color(0xFF262421), radius = innerR, center = center, style = Fill)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ToggleToolButton(
-    label: String,
-    active: Boolean,
-    modifier: Modifier = Modifier,
-    activeBg: Color = Color(0xFF3E4E34),
-    activeText: Color = Color(0xFFC8EC9D),
-    onClick: () -> Unit
-) {
-    Surface(
-        color = if (active) activeBg else Color(0xFF24221F),
-        shape = RoundedCornerShape(9.dp),
-        modifier = modifier
-            .height(38.dp)
-            .border(
-                width = 1.dp,
-                color = if (active) activeText.copy(alpha = 0.45f) else Color(0xFF34302A),
-                shape = RoundedCornerShape(9.dp)
-            )
-            .clickable(onClick = onClick)
+private fun MatchInfoStrip(state: ReviewUiState) {
+    val lead = state.capturedMaterial.whiteMaterialLeadPawns
+    val whiteTurn = state.currentPosition.sideToMove == PieceColor.WHITE
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF22201D))
+            .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color(0xFFF3F0EA))
+            )
+            Spacer(modifier = Modifier.width(5.dp))
             Text(
-                text = label,
-                color = if (active) activeText else Color(0xFFD5D1C8),
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
+                text = state.whiteElo?.let { "${state.whitePlayer} ($it)" } ?: state.whitePlayer,
+                color = if (whiteTurn) Color(0xFFF5F3EE) else Color(0xFF9F9A90),
+                fontWeight = if (whiteTurn) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (lead > 0) {
+                Text(
+                    text = " +$lead",
+                    color = Color(0xFF9AC76B),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
+                )
+            }
+        }
+
+        if (state.gameStatus != GameStatus.IN_PROGRESS) {
+            Surface(
+                color = Color(0xFFCA3431),
+                shape = RoundedCornerShape(4.dp),
+                modifier = Modifier.padding(horizontal = 6.dp)
+            ) {
+                Text(
+                    text = statusLabel(state.gameStatus),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                )
+            }
+        } else {
+            Text(
+                text = state.openingInfo?.eco?.takeIf { it.isNotBlank() } ?: "vs",
+                color = Color(0xFF757068),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.weight(1f)
+        ) {
+            if (lead < 0) {
+                Text(
+                    text = "+${-lead} ",
+                    color = Color(0xFF9AC76B),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp
+                )
+            }
+            Text(
+                text = state.blackElo?.let { "${state.blackPlayer} ($it)" } ?: state.blackPlayer,
+                color = if (!whiteTurn) Color(0xFFF5F3EE) else Color(0xFF9F9A90),
+                fontWeight = if (!whiteTurn) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color(0xFF3E3B36))
+                    .border(1.dp, Color(0xFF6B665D), RoundedCornerShape(2.dp))
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomReviewBar(
+    showBestActive: Boolean,
+    canShowLine: Boolean,
+    hasNextMove: Boolean,
+    hasMoves: Boolean,
+    onShowClick: () -> Unit,
+    onBestClick: () -> Unit,
+    onReportClick: () -> Unit,
+    onNextClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF211F1C))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        BottomBarIconTab(
+            label = "Show",
+            enabled = canShowLine,
+            active = false,
+            modifier = Modifier.weight(0.75f),
+            onClick = onShowClick
+        ) { color ->
+            // Chess move path arrow + pawn icon matching "Show"
+            val w = size.width
+            val h = size.height
+            drawCircle(color = color, radius = w * 0.14f, center = Offset(w * 0.45f, h * 0.25f))
+            val body = Path().apply {
+                moveTo(w * 0.34f, h * 0.42f)
+                lineTo(w * 0.56f, h * 0.42f)
+                lineTo(w * 0.64f, h * 0.80f)
+                lineTo(w * 0.26f, h * 0.80f)
+                close()
+            }
+            drawPath(body, color = color)
+            drawLine(color, Offset(w * 0.66f, h * 0.26f), Offset(w * 0.86f, h * 0.26f), 2.5f, StrokeCap.Round)
+            drawLine(color, Offset(w * 0.86f, h * 0.26f), Offset(w * 0.77f, h * 0.16f), 2.5f, StrokeCap.Round)
+        }
+
+        BottomBarIconTab(
+            label = "Best",
+            enabled = true,
+            active = showBestActive,
+            modifier = Modifier.weight(0.75f),
+            onClick = onBestClick
+        ) { color ->
+            val r = size.minDimension * 0.32f
+            val c = Offset(size.width * 0.44f, size.height * 0.44f)
+            drawCircle(color = color, radius = r, center = c, style = Stroke(width = 2.6f))
+            drawCircle(color = color, radius = r * 0.32f, center = c)
+            drawLine(color, Offset(c.x + r * 0.7f, c.y + r * 0.7f), Offset(size.width * 0.85f, size.height * 0.85f), 3.0f, StrokeCap.Round)
+        }
+
+        BottomBarIconTab(
+            label = "Report",
+            enabled = true,
+            active = false,
+            modifier = Modifier.weight(0.75f),
+            onClick = onReportClick
+        ) { color ->
+            // 5-point star icon matching "Skills" / Report button
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val outerR = size.minDimension * 0.42f
+            val innerR = outerR * 0.45f
+            val p = Path()
+            for (i in 0 until 10) {
+                val a = -Math.PI / 2.0 + i * Math.PI / 5.0
+                val r = if (i % 2 == 0) outerR else innerR
+                val x = (center.x + cos(a) * r).toFloat()
+                val y = (center.y + sin(a) * r).toFloat()
+                if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+            }
+            p.close()
+            drawPath(p, color = color)
+        }
+
+        Button(
+            onClick = onNextClick,
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF81B64C)),
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+            modifier = Modifier
+                .weight(1.45f)
+                .height(46.dp)
+        ) {
+            Text(
+                text = when {
+                    !hasMoves -> "Games"
+                    hasNextMove -> "Next"
+                    else -> "Report"
+                },
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 17.sp,
                 maxLines = 1,
                 softWrap = false
             )
@@ -781,28 +613,40 @@ private fun ToggleToolButton(
     }
 }
 
-private fun capturedSymbol(type: PieceType): String = when (type) {
-    PieceType.QUEEN -> "♛"
-    PieceType.ROOK -> "♜"
-    PieceType.BISHOP -> "♝"
-    PieceType.KNIGHT -> "♞"
-    PieceType.PAWN -> "♟"
-    PieceType.KING -> ""
-}
-
-private fun lastClockForSide(
-    moves: List<com.offlinechess.review.pgn.PgnMoveNode>,
-    currentPly: Int,
-    whiteSide: Boolean
-): String? {
-    val limit = currentPly.coerceAtMost(moves.size)
-    for (idx in (limit - 1) downTo 0) {
-        val node = moves[idx]
-        if (node.isWhiteMove == whiteSide && node.clockText != null) {
-            return node.clockText
-        }
+@Composable
+private fun BottomBarIconTab(
+    label: String,
+    enabled: Boolean,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    iconDraw: androidx.compose.ui.graphics.drawscope.DrawScope.(Color) -> Unit
+) {
+    val contentColor = when {
+        !enabled -> Color(0xFF5D5952)
+        active -> Color(0xFF9AC76B)
+        else -> Color(0xFFABA69D)
     }
-    return null
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Canvas(modifier = Modifier.size(19.dp)) {
+            iconDraw(contentColor)
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = contentColor,
+            fontSize = 11.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
 }
 
 private fun statusLabel(status: GameStatus): String = when (status) {

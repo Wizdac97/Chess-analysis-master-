@@ -42,8 +42,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = darkColorScheme(
                     primary = Color(0xFF81B64C),
-                    background = Color(0xFF161512),
-                    surface = Color(0xFF262421),
+                    background = Color(0xFF262421),
+                    surface = Color(0xFF302E2B),
                     onPrimary = Color.White,
                     onBackground = Color(0xFFF5F3EE),
                     onSurface = Color(0xFFF5F3EE)

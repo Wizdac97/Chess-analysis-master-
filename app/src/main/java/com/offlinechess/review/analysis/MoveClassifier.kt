@@ -102,6 +102,22 @@ object MoveClassifier {
 
         // Strict Book check: only classify as Book when Stockfish agrees it is sound (epLoss <= 0.035)
         if (isBookMove && (playedEngineBest || epLoss <= 0.035)) {
+            val bookReason = MoveReasoner.explain(
+                positionBefore = positionBefore,
+                positionAfter = positionAfter,
+                move = move,
+                san = san,
+                classification = MoveClassification.BOOK,
+                evalBefore = evalBefore,
+                evalAfter = evalAfter,
+                bestMove = bestMoveObj,
+                bestSan = bestSan,
+                playedBest = playedEngineBest,
+                sacrificeCp = 0,
+                cpWhiteAfter = cpWhiteAfter,
+                mateWhiteAfter = mateWhiteAfter,
+                epLoss = epLoss
+            )
             return MoveEvaluationResult(
                 ply = ply,
                 san = san,
@@ -116,7 +132,7 @@ object MoveClassifier {
                 mateWhiteAfter = mateWhiteAfter,
                 bestMoveUci = bestUci,
                 bestMoveSan = bestSan,
-                explanation = "$san is a standard opening book move.",
+                explanation = bookReason,
                 moveAccuracy = 100.0
             )
         }
@@ -184,14 +200,21 @@ object MoveClassifier {
         }
 
         val moveAccuracy = computeMoveAccuracy(epLoss)
-        val explanation = buildCoachExplanation(
+        val explanation = MoveReasoner.explain(
+            positionBefore = positionBefore,
+            positionAfter = positionAfter,
+            move = move,
             san = san,
             classification = classification,
+            evalBefore = evalBefore,
+            evalAfter = evalAfter,
+            bestMove = bestMoveObj,
             bestSan = bestSan,
             playedBest = playedEngineBest,
             sacrificeCp = sacrificeCp,
             cpWhiteAfter = cpWhiteAfter,
-            mateWhiteAfter = mateWhiteAfter
+            mateWhiteAfter = mateWhiteAfter,
+            epLoss = epLoss
         )
 
         return MoveEvaluationResult(
@@ -279,49 +302,5 @@ object MoveClassifier {
             analyzedPlies = results.size,
             totalPlies = totalPlies
         )
-    }
-
-    private fun buildCoachExplanation(
-        san: String,
-        classification: MoveClassification,
-        bestSan: String?,
-        playedBest: Boolean,
-        sacrificeCp: Int,
-        cpWhiteAfter: Int?,
-        mateWhiteAfter: Int?
-    ): String {
-        val evalTag = when {
-            mateWhiteAfter != null -> if (mateWhiteAfter > 0) "M$mateWhiteAfter" else "-M${abs(mateWhiteAfter)}"
-            cpWhiteAfter != null -> {
-                val sign = if (cpWhiteAfter > 0) "+" else ""
-                "$sign${"%.2f".format(cpWhiteAfter / 100.0)}"
-            }
-            else -> ""
-        }
-        val evalSuffix = if (evalTag.isNotEmpty()) " ($evalTag)" else ""
-        val altHint = if (!playedBest && !bestSan.isNullOrBlank()) " Engine best was $bestSan." else ""
-
-        return when (classification) {
-            MoveClassification.BRILLIANT ->
-                "$san!! is Brilliant — engine top choice sacrificing ~${"%.1f".format(sacrificeCp / 100.0)} pawns$evalSuffix."
-            MoveClassification.GREAT ->
-                "$san! is a Great move — the critical engine move in a sharp position$evalSuffix."
-            MoveClassification.BEST ->
-                "$san is the engine's best move$evalSuffix."
-            MoveClassification.EXCELLENT ->
-                "$san is an Excellent move$evalSuffix.$altHint"
-            MoveClassification.GOOD ->
-                "$san is a Good playable move$evalSuffix.$altHint"
-            MoveClassification.BOOK ->
-                "$san is an opening book move."
-            MoveClassification.INACCURACY ->
-                "$san?! is an Inaccuracy$evalSuffix.$altHint"
-            MoveClassification.MISTAKE ->
-                "$san? is a Mistake$evalSuffix.$altHint"
-            MoveClassification.MISS ->
-                "$san is a Missed Win$evalSuffix.$altHint"
-            MoveClassification.BLUNDER ->
-                "$san?? is a Blunder$evalSuffix.$altHint"
-        }
     }
 }

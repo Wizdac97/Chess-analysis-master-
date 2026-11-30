@@ -238,6 +238,48 @@ class MoveClassifierAndUciTest {
         assertEquals(1, mateResult.mateWhiteAfter)
     }
 
+    @Test
+    fun reasonerExplainsWhyBookBestAndBlunderMovesAreGoodOrBad() {
+        // 1. Opening book pawn move d6 after 1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.d3 d6 opens bishop diagonal
+        val start = ChessPosition.initial()
+        var pos = start
+        for (san in listOf("e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "d3")) {
+            pos = pos.applyMove(pos.sanToMove(san)!!)
+        }
+        val d6 = pos.sanToMove("d6")!!
+        val bookRes = MoveClassifier.classifyMove(
+            ply = 8,
+            positionBefore = pos,
+            move = d6,
+            san = "d6",
+            evalBefore = evalWithLines(pos.toFen(), line(1, 26, listOf("d7d6"))),
+            evalAfter = evalWithLines(pos.applyMove(d6).toFen(), line(1, 26, listOf("b1c3"))),
+            isBookMove = true
+        )
+        assertEquals(MoveClassification.BOOK, bookRes.classification)
+        org.junit.Assert.assertTrue(
+            "Expected bishop explanation, got: ${bookRes.explanation}",
+            bookRes.explanation.contains("bishop", ignoreCase = true)
+        )
+
+        // 2. Blunder leaving knight on f3/e5 hanging: Scholar's / Fried Liver error allowing Qxf7# or knight loss
+        val blPos = ChessPosition.fromFen("r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3")
+        val h6 = blPos.sanToMove("h6")!!
+        val blunderRes = MoveClassifier.classifyMove(
+            ply = 6,
+            positionBefore = blPos,
+            move = h6,
+            san = "h6",
+            evalBefore = evalWithLines(blPos.toFen(), line(1, 35, listOf("g8f6"))),
+            evalAfter = evalWithLines(blPos.applyMove(h6).toFen(), line(1, 320, listOf("d2d4"))),
+            isBookMove = false
+        )
+        org.junit.Assert.assertTrue(
+            "Expected refutation or improvement hint, got: ${blunderRes.explanation}",
+            blunderRes.explanation.contains("d4") || blunderRes.explanation.contains("Nf6")
+        )
+    }
+
     private fun evalWithLines(fen: String, vararg lines: EngineLine) = PositionEvaluation(
         fen = fen,
         depth = 16,

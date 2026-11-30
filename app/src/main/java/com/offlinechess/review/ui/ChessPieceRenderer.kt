@@ -1,8 +1,6 @@
 package com.offlinechess.review.ui
 
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -15,38 +13,31 @@ import com.offlinechess.review.chess.PieceColor
 import com.offlinechess.review.chess.PieceType
 
 /**
- * Vector Canvas renderer for crisp Staunton-inspired chess pieces across any screen density,
- * avoiding inconsistent system Unicode glyph rendering.
+ * Vector Canvas renderer for crisp Chess.com-style Neo Staunton chess pieces.
  */
 object ChessPieceRenderer {
 
-    private val WhiteFill = Color(0xFFFFFDF7)
-    private val WhiteStroke = Color(0xFF1A1816)
-    private val BlackFill = Color(0xFF22201E)
-    private val BlackStroke = Color(0xFF0E0D0C)
-    private val BlackDetail = Color(0xFFDDD7CB)
-    private val PieceShadow = Color(0x40000000)
+    private val WhiteFill = Color(0xFFFFFFFF)
+    private val WhiteStroke = Color(0xFF2D2B28)
+    private val WhiteDetail = Color(0xFF3E3B37)
+    private val BlackFill = Color(0xFF514F4B)
+    private val BlackStroke = Color(0xFF1F1E1C)
+    private val BlackDetail = Color(0xFFDCD9D1)
 
     fun DrawScope.drawPiece(piece: Piece, topLeft: Offset, squareSize: Float, alpha: Float = 1f) {
-        val fill = (if (piece.color == PieceColor.WHITE) WhiteFill else BlackFill).copy(alpha = alpha)
-        val strokeColor = (if (piece.color == PieceColor.WHITE) WhiteStroke else BlackStroke).copy(alpha = alpha)
-        val detailColor = (if (piece.color == PieceColor.WHITE) WhiteStroke else BlackDetail).copy(alpha = alpha)
-        val shadowOffset = Offset(squareSize * 0.022f, squareSize * 0.036f)
-        val shadowTl = topLeft + shadowOffset
-        val shadowFill = PieceShadow.copy(alpha = 0.28f * alpha)
+        val isWhite = piece.color == PieceColor.WHITE
+        val fill = (if (isWhite) WhiteFill else BlackFill).copy(alpha = alpha)
+        val strokeColor = (if (isWhite) WhiteStroke else BlackStroke).copy(alpha = alpha)
+        val detailColor = (if (isWhite) WhiteDetail else BlackDetail).copy(alpha = alpha)
         val stroke = Stroke(width = squareSize * 0.040f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         val thinStroke = Stroke(width = squareSize * 0.028f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val noStroke = Stroke(width = 0.0f)
 
-        // Subtle soft ground shadow so pieces lift cleanly off any board square
-        when (piece.type) {
-            PieceType.PAWN -> drawPawn(shadowTl, squareSize, shadowFill, Color.Transparent, Color.Transparent, noStroke)
-            PieceType.ROOK -> drawRook(shadowTl, squareSize, shadowFill, Color.Transparent, Color.Transparent, noStroke, noStroke)
-            PieceType.KNIGHT -> drawKnight(shadowTl, squareSize, shadowFill, Color.Transparent, Color.Transparent, noStroke, noStroke)
-            PieceType.BISHOP -> drawBishop(shadowTl, squareSize, shadowFill, Color.Transparent, Color.Transparent, noStroke, noStroke)
-            PieceType.QUEEN -> drawQueen(shadowTl, squareSize, shadowFill, Color.Transparent, Color.Transparent, noStroke, noStroke)
-            PieceType.KING -> drawKing(shadowTl, squareSize, shadowFill, Color.Transparent, Color.Transparent, noStroke, noStroke)
-        }
+        // Subtle crisp ground contact shadow under piece base
+        drawOval(
+            color = Color(0x28000000).copy(alpha = 0.28f * alpha),
+            topLeft = Offset(topLeft.x + squareSize * 0.21f, topLeft.y + squareSize * 0.84f),
+            size = androidx.compose.ui.geometry.Size(squareSize * 0.58f, squareSize * 0.08f)
+        )
 
         when (piece.type) {
             PieceType.PAWN -> drawPawn(topLeft, squareSize, fill, strokeColor, detailColor, stroke)
@@ -96,7 +87,7 @@ object ChessPieceRenderer {
             color = detailColor,
             start = Offset(tl.x + s * 0.30f, tl.y + s * 0.79f),
             end = Offset(tl.x + s * 0.70f, tl.y + s * 0.79f),
-            strokeWidth = s * 0.03f
+            strokeWidth = s * 0.028f
         )
     }
 
@@ -181,7 +172,6 @@ object ChessPieceRenderer {
         }
         drawPath(knight, color = fill, style = Fill)
         drawPath(knight, color = strokeColor, style = stroke)
-        // Eye + base line
         drawCircle(
             color = detailColor,
             radius = s * 0.025f,
@@ -229,7 +219,6 @@ object ChessPieceRenderer {
         drawCircle(color = fill, radius = s * 0.055f, center = finial, style = Fill)
         drawCircle(color = strokeColor, radius = s * 0.055f, center = finial, style = stroke)
 
-        // Mitre slash + collar
         drawLine(
             color = detailColor,
             start = Offset(tl.x + s * 0.43f, tl.y + s * 0.39f),
@@ -300,7 +289,6 @@ object ChessPieceRenderer {
         stroke: Stroke,
         thinStroke: Stroke
     ) {
-        // Cross finial
         drawLine(
             color = strokeColor,
             start = Offset(tl.x + s * 0.50f, tl.y + s * 0.12f),

@@ -37,7 +37,7 @@ enum class BoardTheme(
     val darkSquareArgb: Long,
     val highlightArgb: Long
 ) {
-    CLASSIC_GREEN("Tournament Green", 0xFFEEEED2, 0xFF769656, 0xFFBACA44),
+    CLASSIC_GREEN("Tournament Green", 0xFFEBECD0, 0xFF739552, 0xFFF5F682),
     WOOD_BROWN("Walnut Wood", 0xFFF0D9B5, 0xFFB58863, 0xFFCDD26A),
     MIDNIGHT_BLUE("Slate Blue", 0xFFDEE3E6, 0xFF6B8BA4, 0xFF9BC53D)
 }
@@ -466,6 +466,29 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     fun jumpToPlyFromReport(targetPly: Int) {
         _uiState.update { it.copy(showReportScreen = false) }
         jumpToPly(targetPly)
+    }
+
+    fun startInteractiveReviewFromReport() {
+        val state = _uiState.value
+        _uiState.update { it.copy(showReportScreen = false) }
+        if (state.moves.isNotEmpty()) {
+            if (state.evaluationsByPly.size < state.moves.size &&
+                !state.isFullReviewRunning &&
+                state.engineAvailability is EngineAvailability.Available
+            ) {
+                startFullGameReview()
+            }
+            if (state.currentPly == 0 || state.currentPly >= state.moves.size) {
+                jumpToPly(1, playAudio = false)
+            }
+        }
+    }
+
+    fun showBestLineMove() {
+        val state = _uiState.value
+        val pvHead = state.liveEval?.bestMoveUci ?: return
+        val move = state.currentPosition.uciToMove(pvHead) ?: return
+        tryUserMove(move.from, move.to)
     }
 
     fun tryUserMove(fromSq: Int, toSq: Int): Boolean {
