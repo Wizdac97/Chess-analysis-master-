@@ -93,8 +93,10 @@ fun ChessReviewScreen(
             Column(modifier = Modifier.fillMaxSize()) {
                 // 1. Clean Chess.com Top Bar
                 ChessComTopBar(
-                    title = "Game Review",
-                    onBack = { viewModel.openReportScreen() },
+                    title = if (state.moves.isEmpty() && activeNode == null) "Analysis Board" else "Game Review",
+                    onBack = {
+                        if (state.moves.isEmpty()) showGamesMenuDialog = true else viewModel.openReportScreen()
+                    },
                     onOpenGames = { showGamesMenuDialog = true },
                     onOpenSettings = { showEngineDialog = true }
                 )

@@ -21,7 +21,6 @@ import com.offlinechess.review.engine.StockfishEngine
 import com.offlinechess.review.pgn.ParsedPgnGame
 import com.offlinechess.review.pgn.PgnMoveNode
 import com.offlinechess.review.pgn.PgnParser
-import com.offlinechess.review.pgn.SampleGames
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -59,12 +58,12 @@ data class CapturedMaterialInfo(
 )
 
 data class ReviewUiState(
-    val gameTitle: String = "Paris Opera (Morphy, 1858)",
-    val whitePlayer: String = "Paul Morphy",
-    val blackPlayer: String = "Duke Karl / Count Isouard",
+    val gameTitle: String = "Analysis Board",
+    val whitePlayer: String = "White",
+    val blackPlayer: String = "Black",
     val whiteElo: String? = null,
     val blackElo: String? = null,
-    val resultTag: String = "1-0",
+    val resultTag: String = "*",
     val initialFen: String = ChessPosition.INITIAL_FEN,
     val moves: List<PgnMoveNode> = emptyList(),
     val currentPly: Int = 0,
@@ -115,18 +114,17 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     val uiState: StateFlow<ReviewUiState> = _uiState.asStateFlow()
 
     init {
-        initializeEngineAndDefaultGame()
+        initializeEngineAndDefaultBoard()
     }
 
-    private fun initializeEngineAndDefaultGame() {
+    private fun initializeEngineAndDefaultBoard() {
         viewModelScope.launch {
             val availability = engine.checkAvailability()
             _uiState.update { it.copy(engineAvailability = availability) }
 
-            val defaultSample = SampleGames.all.first()
-            val parsed = PgnParser.parseFirst(defaultSample.pgn)
-            if (parsed != null) {
-                loadParsedGame(parsed, autoStartReview = true)
+            val loaded = activeLoadedGame
+            if (loaded != null && loaded.mainline.isNotEmpty() && availability is EngineAvailability.Available) {
+                startFullGameReview()
             } else {
                 refreshLiveAnalysisForCurrentPly()
             }
@@ -211,6 +209,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 reviewProgressPly = 0,
                 reviewTotalPlies = game.mainline.size,
                 isAutoPlaying = false,
+                showReportScreen = false,
                 pendingPromotion = null,
                 statusBannerMessage = if (game.warnings.isNotEmpty()) game.warnings.first() else null
             )
@@ -256,6 +255,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 reviewProgressPly = 0,
                 reviewTotalPlies = 0,
                 isAutoPlaying = false,
+                showReportScreen = false,
                 pendingPromotion = null,
                 statusBannerMessage = null
             )

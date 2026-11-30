@@ -220,7 +220,7 @@ fun MoveCoachBanner(
                             )
                         } else {
                             Text(
-                                text = "Ready to Review",
+                                text = "Free Analysis Board",
                                 color = Color(0xFF23211E),
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 15.sp
@@ -253,6 +253,7 @@ fun MoveCoachBanner(
                 val bodyText = when {
                     moveEval != null -> moveEval.explanation
                     currentMoveSan != null -> "Evaluating candidate tactics and positional ideas with Stockfish."
+                    currentPly == 0 -> "Play moves on the board with live Stockfish analysis, or tap + above to import a PGN game."
                     else -> "Step forward with Next or tap any move to inspect Stockfish's reasoning."
                 }
                 Text(
