@@ -222,14 +222,16 @@ fun ChessReviewScreen(
                     onStepForward = { viewModel.stepForward() }
                 )
 
-                // 6. 4-Button Bottom Action Bar (Show, Best, Report, Next)
+                // 6. Bottom Action Bar (Show, Best, Flip, Report, Next)
                 BottomReviewBar(
                     showBestActive = state.showBestMoveArrow,
+                    isFlipped = state.isFlipped,
                     canShowLine = state.liveEval?.bestMoveUci != null,
                     hasNextMove = state.currentPly < state.moves.size,
                     hasMoves = state.moves.isNotEmpty(),
                     onShowClick = { viewModel.showBestLineMove() },
                     onBestClick = { viewModel.toggleBestMoveArrow() },
+                    onFlipClick = { viewModel.toggleFlipBoard() },
                     onReportClick = { viewModel.openReportScreen() },
                     onNextClick = {
                         when {
@@ -514,27 +516,29 @@ private fun MatchInfoStrip(state: ReviewUiState) {
 @Composable
 private fun BottomReviewBar(
     showBestActive: Boolean,
+    isFlipped: Boolean,
     canShowLine: Boolean,
     hasNextMove: Boolean,
     hasMoves: Boolean,
     onShowClick: () -> Unit,
     onBestClick: () -> Unit,
+    onFlipClick: () -> Unit,
     onReportClick: () -> Unit,
     onNextClick: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .fillMaxWidth()
             .background(Color(0xFF211F1C))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
         BottomBarIconTab(
             label = "Show",
             enabled = canShowLine,
             active = false,
-            modifier = Modifier.weight(0.75f),
+            modifier = Modifier.weight(0.66f),
             onClick = onShowClick
         ) { color ->
             // Chess move path arrow + pawn icon matching "Show"
@@ -557,7 +561,7 @@ private fun BottomReviewBar(
             label = "Best",
             enabled = true,
             active = showBestActive,
-            modifier = Modifier.weight(0.75f),
+            modifier = Modifier.weight(0.66f),
             onClick = onBestClick
         ) { color ->
             val r = size.minDimension * 0.32f
@@ -568,13 +572,41 @@ private fun BottomReviewBar(
         }
 
         BottomBarIconTab(
+            label = "Flip",
+            enabled = true,
+            active = isFlipped,
+            modifier = Modifier.weight(0.62f),
+            onClick = onFlipClick
+        ) { color ->
+            val w = size.width
+            val h = size.height
+            val stroke = Stroke(width = 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            // Left upward arrow
+            drawLine(color, Offset(w * 0.30f, h * 0.82f), Offset(w * 0.30f, h * 0.18f), 2.5f, StrokeCap.Round)
+            val upHead = Path().apply {
+                moveTo(w * 0.15f, h * 0.36f)
+                lineTo(w * 0.30f, h * 0.16f)
+                lineTo(w * 0.45f, h * 0.36f)
+            }
+            drawPath(upHead, color = color, style = stroke)
+            // Right downward arrow
+            drawLine(color, Offset(w * 0.70f, h * 0.18f), Offset(w * 0.70f, h * 0.82f), 2.5f, StrokeCap.Round)
+            val downHead = Path().apply {
+                moveTo(w * 0.55f, h * 0.64f)
+                lineTo(w * 0.70f, h * 0.84f)
+                lineTo(w * 0.85f, h * 0.64f)
+            }
+            drawPath(downHead, color = color, style = stroke)
+        }
+
+        BottomBarIconTab(
             label = "Report",
             enabled = true,
             active = false,
-            modifier = Modifier.weight(0.75f),
+            modifier = Modifier.weight(0.72f),
             onClick = onReportClick
         ) { color ->
-            // 5-point star icon matching "Skills" / Report button
+            // 5-point star icon matching Report button
             val center = Offset(size.width / 2f, size.height / 2f)
             val outerR = size.minDimension * 0.42f
             val innerR = outerR * 0.45f
@@ -594,9 +626,9 @@ private fun BottomReviewBar(
             onClick = onNextClick,
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF81B64C)),
             shape = RoundedCornerShape(10.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
             modifier = Modifier
-                .weight(1.45f)
+                .weight(1.30f)
                 .height(46.dp)
         ) {
             Text(
@@ -607,7 +639,7 @@ private fun BottomReviewBar(
                 },
                 color = Color.White,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 17.sp,
+                fontSize = 16.sp,
                 maxLines = 1,
                 softWrap = false
             )
@@ -637,16 +669,17 @@ private fun BottomBarIconTab(
             .clip(RoundedCornerShape(8.dp))
             .clickable(enabled = enabled, onClick = onClick)
     ) {
-        Canvas(modifier = Modifier.size(19.dp)) {
+        Canvas(modifier = Modifier.size(18.dp)) {
             iconDraw(contentColor)
         }
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
             color = contentColor,
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
