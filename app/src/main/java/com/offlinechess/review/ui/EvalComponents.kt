@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -78,7 +77,7 @@ fun EvaluationBar(
 
     val animatedWhiteFraction by animateFloatAsState(
         targetValue = whiteFraction,
-        animationSpec = tween(durationMillis = 260)
+        animationSpec = tween(durationMillis = ChessDesignTokens.EVAL_BAR_MS)
     )
 
     val evalLabel = formatCompactEval(scoreCpWhite, mateWhite)
@@ -88,7 +87,9 @@ fun EvaluationBar(
     Box(
         modifier = modifier
             .width(22.dp)
-            .background(Color(0xFF403D39))
+            .clip(RoundedCornerShape(4.dp))
+            .border(1.dp, ChessDesignTokens.BorderSubtle, RoundedCornerShape(4.dp))
+            .background(ChessDesignTokens.EvalDarkBar)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (isFlipped) {
@@ -96,26 +97,26 @@ fun EvaluationBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(animatedWhiteFraction)
-                        .background(Color(0xFFFFFFFF))
+                        .background(ChessDesignTokens.EvalWhiteBar)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f - animatedWhiteFraction)
-                        .background(Color(0xFF403D39))
+                        .background(ChessDesignTokens.EvalDarkBar)
                 )
             } else {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f - animatedWhiteFraction)
-                        .background(Color(0xFF403D39))
+                        .background(ChessDesignTokens.EvalDarkBar)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(animatedWhiteFraction)
-                        .background(Color(0xFFFFFFFF))
+                        .background(ChessDesignTokens.EvalWhiteBar)
                 )
             }
         }
@@ -123,9 +124,10 @@ fun EvaluationBar(
         val showAtBottom = if (isFlipped) !whiteLeads else whiteLeads
         Text(
             text = evalLabel,
-            color = if (whiteLeads) Color(0xFF262421) else Color(0xFFF5F3EE),
+            color = if (whiteLeads) ChessDesignTokens.BgApp else ChessDesignTokens.TextPrimary,
             fontSize = 8.sp,
             fontWeight = FontWeight.ExtraBold,
+            style = ChessDesignTokens.TabularStyle,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier
@@ -177,8 +179,9 @@ fun MoveCoachBanner(
         }
 
         Surface(
-            color = Color(0xFFFFFFFF),
-            shape = RoundedCornerShape(14.dp),
+            color = ChessDesignTokens.CoachBubbleBg,
+            shape = ChessDesignTokens.CardShape,
+            shadowElevation = 3.dp,
             modifier = Modifier
                 .weight(1f)
                 .padding(bottom = 6.dp)
@@ -234,14 +237,14 @@ fun MoveCoachBanner(
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         color = Color(0xFFEAE8E3),
-                        shape = RoundedCornerShape(7.dp)
+                        shape = ChessDesignTokens.ChipShape
                     ) {
                         Text(
                             text = evalText,
-                            color = Color(0xFF2A2825),
-                            fontFamily = FontFamily.SansSerif,
+                            color = ChessDesignTokens.CoachBubbleText,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 12.sp,
+                            style = ChessDesignTokens.TabularStyle,
                             maxLines = 1,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
@@ -296,10 +299,13 @@ fun MoveCoachBanner(
                             }
                         }
                         if (liveBest != null && onPlayBestMove != null) {
-                            Surface(
-                                color = Color(0xFFE7F0DC),
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.clickable { onPlayBestMove(liveBest) }
+                            TactilePressBox(
+                                onClick = { onPlayBestMove(liveBest) },
+                                pressedScale = 0.94f,
+                                shape = ChessDesignTokens.ChipShape,
+                                modifier = Modifier
+                                    .background(Color(0xFFE7F0DC), ChessDesignTokens.ChipShape)
+                                    .border(1.dp, Color(0xFFC8DDB3), ChessDesignTokens.ChipShape)
                             ) {
                                 Text(
                                     text = "Play Best →",
@@ -604,10 +610,11 @@ fun EvaluationSparklineGraph(
 
     Surface(
         color = Color(0xFF3E3B37),
-        shape = RoundedCornerShape(10.dp),
+        shape = ChessDesignTokens.CardShape,
         modifier = modifier
             .fillMaxWidth()
             .height(68.dp)
+            .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.CardShape)
     ) {
         Canvas(
             modifier = Modifier

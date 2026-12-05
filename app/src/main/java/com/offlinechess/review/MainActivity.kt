@@ -9,13 +9,14 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.offlinechess.review.ui.ChessDesignTokens
 import com.offlinechess.review.ui.ChessReviewScreen
 import com.offlinechess.review.ui.ChessReviewViewModel
 
@@ -33,6 +34,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickBoardImageLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.startBoardScanFromUri(uri)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureSystemBars()
@@ -41,12 +50,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Color(0xFF81B64C),
-                    background = Color(0xFF262421),
-                    surface = Color(0xFF302E2B),
-                    onPrimary = Color.White,
-                    onBackground = Color(0xFFF5F3EE),
-                    onSurface = Color(0xFFF5F3EE)
+                    primary = ChessDesignTokens.AccentGreen,
+                    background = ChessDesignTokens.BgApp,
+                    surface = ChessDesignTokens.SurfaceElevated,
+                    surfaceVariant = ChessDesignTokens.SurfaceRecessed,
+                    outline = ChessDesignTokens.BorderSubtle,
+                    onPrimary = ChessDesignTokens.TextWhite,
+                    onBackground = ChessDesignTokens.TextPrimary,
+                    onSurface = ChessDesignTokens.TextPrimary
                 )
             ) {
                 ChessReviewScreen(
@@ -60,6 +71,11 @@ class MainActivity : ComponentActivity() {
                                 "text/plain",
                                 "*/*"
                             )
+                        )
+                    },
+                    onPickBoardImage = {
+                        pickBoardImageLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     }
                 )
@@ -88,16 +104,23 @@ class MainActivity : ComponentActivity() {
         if (intent == null) return
         when (intent.action) {
             Intent.ACTION_SEND -> {
-                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-                if (!sharedText.isNullOrBlank()) {
-                    viewModel.importPgnText(sharedText, "Shared Text")
-                    return
-                }
                 val streamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 } else {
                     @Suppress("DEPRECATION")
                     intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                val isImageShare = intent.type?.startsWith("image/") == true ||
+                    (streamUri != null && contentResolver.getType(streamUri)?.startsWith("image/") == true)
+                if (isImageShare && streamUri != null) {
+                    viewModel.startBoardScanFromUri(streamUri)
+                    return
+                }
+
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                if (!sharedText.isNullOrBlank()) {
+                    viewModel.importPgnText(sharedText, "Shared Text")
+                    return
                 }
                 if (streamUri != null) {
                     readUriText(streamUri)?.let { text ->

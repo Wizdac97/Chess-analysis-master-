@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Divider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
@@ -78,7 +76,7 @@ fun GameReportScreen(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF262421))
+            .background(ChessDesignTokens.BgApp)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -106,8 +104,8 @@ fun GameReportScreen(
                     } else 0f
                     LinearProgressIndicator(
                         progress = progress,
-                        color = Color(0xFF81B64C),
-                        trackColor = Color(0xFF1A1816),
+                        color = ChessDesignTokens.AccentGreen,
+                        trackColor = ChessDesignTokens.SurfaceRecessed,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(5.dp)
@@ -115,18 +113,21 @@ fun GameReportScreen(
                     )
                     Text(
                         text = "Analyzing with Stockfish 19 (d${state.analysisSpeed.depth}): ${state.reviewProgressPly} / ${state.reviewTotalPlies} plies",
-                        color = Color(0xFF9AC76B),
+                        color = ChessDesignTokens.AccentGreenHighlight,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        style = ChessDesignTokens.TabularStyle
                     )
                 }
             }
 
             if (state.moves.isEmpty() || summary == null) {
                 Surface(
-                    color = Color(0xFF302E2B),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    color = ChessDesignTokens.SurfaceElevated,
+                    shape = ChessDesignTokens.CardShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.CardShape)
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -135,13 +136,13 @@ fun GameReportScreen(
                     ) {
                         Text(
                             text = "No moves analyzed yet",
-                            color = Color(0xFFF5F3EE),
+                            color = ChessDesignTokens.TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
                         )
                         Text(
                             text = "Play moves on the board or load a PGN game, then tap Start Review to calculate accuracy and move classifications.",
-                            color = Color(0xFFB3ADA2),
+                            color = ChessDesignTokens.TextSecondary,
                             fontSize = 13.sp,
                             textAlign = TextAlign.Center
                         )
@@ -204,14 +205,14 @@ fun GameReportScreen(
                 ) {
                     Text(
                         text = "Accuracy",
-                        color = Color(0xFFDAD6CE),
+                        color = ChessDesignTokens.TextPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1.05f)
                     )
                     Surface(
-                        color = Color(0xFFFFFFFF),
-                        shape = RoundedCornerShape(8.dp),
+                        color = ChessDesignTokens.TextWhite,
+                        shape = ChessDesignTokens.ButtonShape,
                         modifier = Modifier
                             .weight(1f)
                             .height(42.dp)
@@ -219,32 +220,35 @@ fun GameReportScreen(
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = "%.1f".format(summary.whiteAccuracy),
-                                color = Color(0xFF23211E),
+                                color = ChessDesignTokens.CoachBubbleText,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 18.sp
+                                fontSize = 18.sp,
+                                style = ChessDesignTokens.TabularStyle
                             )
                         }
                     }
                     Spacer(modifier = Modifier.width(12.dp))
                     Surface(
-                        color = Color(0xFF3C3935),
-                        shape = RoundedCornerShape(8.dp),
+                        color = ChessDesignTokens.SurfaceElevated,
+                        shape = ChessDesignTokens.ButtonShape,
                         modifier = Modifier
                             .weight(1f)
                             .height(42.dp)
+                            .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.ButtonShape)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = "%.1f".format(summary.blackAccuracy),
-                                color = Color(0xFFFFFFFF),
+                                color = ChessDesignTokens.TextWhite,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 18.sp
+                                fontSize = 18.sp,
+                                style = ChessDesignTokens.TabularStyle
                             )
                         }
                     }
                 }
 
-                Divider(color = Color(0xFF383531), thickness = 1.dp)
+                Divider(color = ChessDesignTokens.BorderSubtle, thickness = 1.dp)
 
                 // 4. Exact 4-Column Center-Badged Classification Breakdown Table
                 val allCategories = listOf(
@@ -270,7 +274,7 @@ fun GameReportScreen(
                         ) {
                             Text(
                                 text = cls.displayName,
-                                color = Color(0xFFE7E4DC),
+                                color = ChessDesignTokens.TextPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp,
                                 modifier = Modifier.weight(1.1f)
@@ -280,6 +284,7 @@ fun GameReportScreen(
                                 color = Color(cls.badgeArgb),
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 17.sp,
+                                style = ChessDesignTokens.TabularStyle,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.weight(0.75f)
                             )
@@ -294,6 +299,7 @@ fun GameReportScreen(
                                 color = Color(cls.badgeArgb),
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 17.sp,
+                                style = ChessDesignTokens.TabularStyle,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.weight(0.75f)
                             )
@@ -338,9 +344,11 @@ fun GameReportScreen(
                         else -> "Offline Engine"
                     }
                     Surface(
-                        color = Color(0xFF1F1D1A),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        color = ChessDesignTokens.SurfaceRecessed,
+                        shape = ChessDesignTokens.CardShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.CardShape)
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -348,14 +356,15 @@ fun GameReportScreen(
                         ) {
                             Text(
                                 text = state.openingInfo?.let { "${it.eco} • ${it.name}" } ?: state.gameTitle,
-                                color = Color(0xFFF5F3EE),
+                                color = ChessDesignTokens.TextPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
                             Text(
                                 text = "$engineLabel (d${state.analysisSpeed.depth}) • Result: ${state.resultTag} • ${summary.analyzedPlies}/${summary.totalPlies} plies",
-                                color = Color(0xFF9AC76B),
-                                fontSize = 11.sp
+                                color = ChessDesignTokens.AccentGreenHighlight,
+                                fontSize = 11.sp,
+                                style = ChessDesignTokens.TabularStyle
                             )
                             PhaseAccuracySection(results = sortedResults)
                         }
@@ -372,9 +381,11 @@ fun GameReportScreen(
                     }
                     if (keyMoments.isNotEmpty()) {
                         Surface(
-                            color = Color(0xFF1F1D1A),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            color = ChessDesignTokens.SurfaceRecessed,
+                            shape = ChessDesignTokens.CardShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.CardShape)
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
@@ -382,7 +393,7 @@ fun GameReportScreen(
                             ) {
                                 Text(
                                     text = "Key Moments (Tap to Review)",
-                                    color = Color(0xFFBDB7AC),
+                                    color = ChessDesignTokens.TextSecondary,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp
                                 )
@@ -396,26 +407,26 @@ fun GameReportScreen(
             }
         }
 
-        // Sticky Bottom Prominent Green "Start Review" CTA
+        // Sticky Bottom Prominent Green "Start Review" Tactile 3D CTA
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF262421))
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .background(ChessDesignTokens.BgApp)
+                .border(0.5.dp, ChessDesignTokens.BorderSubtle.copy(alpha = 0.6f))
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            Button(
+            TactileBevelButton(
                 onClick = onStartReview,
                 enabled = state.moves.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF81B64C)),
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(vertical = 12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
+                isPrimary = true,
+                height = 50.dp,
+                bevelDepth = 3.5.dp,
+                contentPadding = PaddingValues(vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = if (state.isFullReviewRunning) "Analyzing Game…" else "Start Review",
-                    color = Color.White,
+                    color = ChessDesignTokens.TextWhite,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 18.sp,
                     maxLines = 1
@@ -439,7 +450,7 @@ private fun PlayerAvatarColumn(
     ) {
         Text(
             text = name,
-            color = Color(0xFFF3F0EA),
+            color = ChessDesignTokens.TextPrimary,
             fontWeight = FontWeight.Bold,
             fontSize = 13.sp,
             maxLines = 1,
@@ -449,12 +460,12 @@ private fun PlayerAvatarColumn(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(72.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFFE7E5E0))
+                .clip(ChessDesignTokens.ButtonShape)
+                .background(if (isWhite) Color(0xFFEAE7DF) else ChessDesignTokens.SurfaceElevated)
                 .border(
-                    width = if (highlighted) 3.dp else 0.dp,
-                    color = if (highlighted) Color(0xFF81B64C) else Color.Transparent,
-                    shape = RoundedCornerShape(8.dp)
+                    width = if (highlighted) 3.dp else 1.dp,
+                    color = if (highlighted) ChessDesignTokens.AccentGreen else ChessDesignTokens.BorderSubtle,
+                    shape = ChessDesignTokens.ButtonShape
                 )
         ) {
             Canvas(modifier = Modifier.size(56.dp)) {
@@ -485,10 +496,10 @@ private fun PhaseAccuracySection(results: List<MoveEvaluationResult>) {
     if (phases.isEmpty()) return
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Divider(color = Color(0xFF33302B), thickness = 0.75.dp)
+        Divider(color = ChessDesignTokens.BorderSubtle, thickness = 0.75.dp)
         Text(
             text = "Phase Accuracy (White / Black)",
-            color = Color(0xFFB3ADA2),
+            color = ChessDesignTokens.TextSecondary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold
         )
@@ -503,23 +514,25 @@ private fun PhaseAccuracySection(results: List<MoveEvaluationResult>) {
             ) {
                 Text(
                     text = label,
-                    color = Color(0xFFDCD8CE),
+                    color = ChessDesignTokens.SecondaryButtonText,
                     fontSize = 12.sp,
                     modifier = Modifier.weight(1.4f)
                 )
                 Text(
                     text = wText,
-                    color = Color(0xFFF5F3EE),
+                    color = ChessDesignTokens.TextPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
+                    style = ChessDesignTokens.TabularStyle,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(0.8f)
                 )
                 Text(
                     text = bText,
-                    color = Color(0xFFC5C0B6),
+                    color = ChessDesignTokens.TextSecondary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
+                    style = ChessDesignTokens.TabularStyle,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(0.8f)
                 )
@@ -533,15 +546,20 @@ private fun KeyMomentRow(
     item: MoveEvaluationResult,
     onClick: () -> Unit
 ) {
+    val haptics = rememberChessHaptics()
     val moveNum = (item.ply + 1) / 2
     val prefix = if (item.isWhiteMove) "$moveNum." else "$moveNum..."
 
     Surface(
-        color = Color(0xFF282623),
-        shape = RoundedCornerShape(8.dp),
+        color = ChessDesignTokens.SurfaceElevated,
+        shape = ChessDesignTokens.ButtonShape,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.ButtonShape)
+            .clickable {
+                haptics.tap()
+                onClick()
+            }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -552,13 +570,14 @@ private fun KeyMomentRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "$prefix ${item.san} • ${item.classification.displayName}",
-                    color = Color(0xFFF5F3EE),
+                    color = ChessDesignTokens.TextPrimary,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
+                    fontSize = 13.sp,
+                    style = ChessDesignTokens.TabularStyle
                 )
                 Text(
                     text = item.explanation,
-                    color = Color(0xFFA7A197),
+                    color = ChessDesignTokens.TextSecondary,
                     fontSize = 11.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis

@@ -1,5 +1,6 @@
 package com.offlinechess.review.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,16 +22,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +60,7 @@ import com.offlinechess.review.pgn.ParsedPgnGame
 import com.offlinechess.review.pgn.PgnMoveNode
 import com.offlinechess.review.pgn.SampleGames
 import com.offlinechess.review.pgn.SamplePgnEntry
+import kotlin.math.roundToInt
 
 /**
  * Exact Chess.com horizontal move carousel with flanking `<` and `>` navigation chevrons,
@@ -74,6 +78,7 @@ fun MoveListStrip(
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
+    val haptics = rememberChessHaptics()
 
     LaunchedEffect(currentPly, moves.size) {
         if (moves.isNotEmpty() && currentPly in 1..moves.size) {
@@ -86,7 +91,8 @@ fun MoveListStrip(
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
-            .background(Color(0xFF211F1C))
+            .background(ChessDesignTokens.SurfaceRecessed)
+            .border(0.5.dp, ChessDesignTokens.BorderSubtle)
             .padding(horizontal = 4.dp)
     ) {
         CarouselChevronButton(
@@ -104,7 +110,7 @@ fun MoveListStrip(
             ) {
                 Text(
                     text = "Play moves on the board or tap Games/Import",
-                    color = Color(0xFF8B857C),
+                    color = ChessDesignTokens.TextMuted,
                     fontSize = 12.sp
                 )
             }
@@ -123,23 +129,28 @@ fun MoveListStrip(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .clickable { onSelectPly(node.ply) }
+                            .clickable {
+                                haptics.tap()
+                                onSelectPly(node.ply)
+                            }
                             .padding(vertical = 4.dp)
                     ) {
                         if (node.isWhiteMove) {
                             Text(
                                 text = "${node.moveNumber}.",
-                                color = Color(0xFFA7A299),
+                                color = ChessDesignTokens.TextSecondary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
+                                style = ChessDesignTokens.TabularStyle,
                                 modifier = Modifier.padding(end = 4.dp)
                             )
                         } else if (node.ply == 1) {
                             Text(
                                 text = "${node.moveNumber}...",
-                                color = Color(0xFFA7A299),
+                                color = ChessDesignTokens.TextSecondary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
+                                style = ChessDesignTokens.TabularStyle,
                                 modifier = Modifier.padding(end = 4.dp)
                             )
                         }
@@ -155,20 +166,21 @@ fun MoveListStrip(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(if (isSelected) Color(0xFF393632) else Color.Transparent)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (isSelected) ChessDesignTokens.SurfaceHover else Color.Transparent)
                                 .border(
                                     width = if (isSelected) 1.dp else 0.dp,
-                                    color = if (isSelected) Color(0xFF5D5952) else Color.Transparent,
-                                    shape = RoundedCornerShape(5.dp)
+                                    color = if (isSelected) ChessDesignTokens.BorderSubtle else Color.Transparent,
+                                    shape = RoundedCornerShape(6.dp)
                                 )
-                                .padding(horizontal = if (isSelected) 6.dp else 2.dp, vertical = 3.dp)
+                                .padding(horizontal = if (isSelected) 7.dp else 2.dp, vertical = 3.dp)
                         ) {
                             Text(
                                 text = formatFigurineSan(node.san),
-                                color = if (isSelected) Color(0xFFFFFFFF) else Color(0xFFDAD6CD),
+                                color = if (isSelected) ChessDesignTokens.TextWhite else ChessDesignTokens.TextPrimary,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                fontSize = 14.sp
+                                fontSize = 14.sp,
+                                style = ChessDesignTokens.TabularStyle
                             )
                         }
                     }
@@ -190,16 +202,18 @@ private fun CarouselChevronButton(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(width = 34.dp, height = 42.dp)
-            .clickable(enabled = enabled, onClick = onClick)
+    TactilePressBox(
+        onClick = onClick,
+        enabled = enabled,
+        pressedScale = 0.88f,
+        shape = ChessDesignTokens.ButtonShape,
+        modifier = Modifier.size(width = 34.dp, height = 40.dp)
     ) {
-        val color = if (enabled) Color(0xFFD2CEC5) else Color(0xFF56524B)
+        val color = if (enabled) ChessDesignTokens.SecondaryButtonText else ChessDesignTokens.TextMuted
         Canvas(modifier = Modifier.size(14.dp)) {
             val w = size.width
             val h = size.height
+            val sw = size.minDimension * 0.19f
             val p = Path().apply {
                 if (isNext) {
                     moveTo(w * 0.30f, h * 0.16f)
@@ -211,7 +225,7 @@ private fun CarouselChevronButton(
                     lineTo(w * 0.70f, h * 0.84f)
                 }
             }
-            drawPath(p, color = color, style = Stroke(width = 2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(p, color = color, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }
@@ -224,6 +238,7 @@ private fun CarouselChevronButton(
 fun GamesMenuDialog(
     onDismiss: () -> Unit,
     onOpenImport: () -> Unit,
+    onOpenImageScan: () -> Unit,
     onOpenSamples: () -> Unit,
     onNewBoard: () -> Unit,
     onJumpToStart: () -> Unit,
@@ -232,65 +247,91 @@ fun GamesMenuDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF2B2825),
-        titleContentColor = Color(0xFFF5F3EE),
+        containerColor = ChessDesignTokens.SurfaceElevated,
+        titleContentColor = ChessDesignTokens.TextPrimary,
+        shape = ChessDesignTokens.CardShape,
         title = {
             Text("Load & Analyze Games", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                TactileBevelButton(
                     onClick = {
                         onDismiss()
                         onOpenImport()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF81B64C)),
-                    shape = RoundedCornerShape(9.dp),
+                    isPrimary = true,
+                    height = 44.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Import / Paste PGN or File", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Import / Paste PGN or File", color = ChessDesignTokens.TextWhite, fontWeight = FontWeight.Bold)
                 }
-                OutlinedButton(
+                TactileBevelButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenImageScan()
+                    },
+                    isPrimary = false,
+                    height = 42.dp,
+                    bevelDepth = 2.dp,
+                    borderStroke = BorderStroke(1.dp, ChessDesignTokens.AccentGreen),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Import Image / Scan Board", color = ChessDesignTokens.AccentGreenHighlight, fontWeight = FontWeight.Bold)
+                }
+                TactileBevelButton(
                     onClick = {
                         onDismiss()
                         onOpenSamples()
                     },
-                    shape = RoundedCornerShape(9.dp),
+                    isPrimary = false,
+                    height = 42.dp,
+                    bevelDepth = 2.dp,
+                    borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Browse Sample Classic Games", color = Color(0xFFF0EDE6))
+                    Text("Browse Sample Classic Games", color = ChessDesignTokens.SecondaryButtonText, fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(
+                TactileBevelButton(
                     onClick = {
                         onDismiss()
                         onNewBoard()
                     },
-                    shape = RoundedCornerShape(9.dp),
+                    isPrimary = false,
+                    height = 42.dp,
+                    bevelDepth = 2.dp,
+                    borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("New Free Analysis Board", color = Color(0xFFF0EDE6))
+                    Text("New Free Analysis Board", color = ChessDesignTokens.SecondaryButtonText, fontWeight = FontWeight.SemiBold)
                 }
                 if (hasMoves) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
+                        TactileBevelButton(
                             onClick = {
                                 onDismiss()
                                 onJumpToStart()
                             },
-                            shape = RoundedCornerShape(9.dp),
+                            isPrimary = false,
+                            height = 40.dp,
+                            bevelDepth = 2.dp,
+                            borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("|< Start", color = Color(0xFFDCD8CE), fontSize = 12.sp)
+                            Text("|< Start", color = ChessDesignTokens.SecondaryButtonText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        OutlinedButton(
+                        TactileBevelButton(
                             onClick = {
                                 onDismiss()
                                 onJumpToEnd()
                             },
-                            shape = RoundedCornerShape(9.dp),
+                            isPrimary = false,
+                            height = 40.dp,
+                            bevelDepth = 2.dp,
+                            borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("End >|", color = Color(0xFFDCD8CE), fontSize = 12.sp)
+                            Text("End >|", color = ChessDesignTokens.SecondaryButtonText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -298,7 +339,7 @@ fun GamesMenuDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = Color(0xFF9AC76B), fontWeight = FontWeight.Bold)
+                Text("Close", color = ChessDesignTokens.AccentGreenHighlight, fontWeight = FontWeight.Bold)
             }
         }
     )
@@ -316,8 +357,9 @@ fun ImportPgnDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF2B2825),
-        titleContentColor = Color(0xFFF3EFE8),
+        containerColor = ChessDesignTokens.SurfaceElevated,
+        titleContentColor = ChessDesignTokens.TextPrimary,
+        shape = ChessDesignTokens.CardShape,
         title = {
             Text("Import PGN Game", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         },
@@ -325,43 +367,60 @@ fun ImportPgnDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Paste a PGN from Chess.com, Lichess, or open a local .pgn file. You can also share games directly to Brilliant Analyser.",
-                    color = Color(0xFFBDB7AC),
+                    color = ChessDesignTokens.TextSecondary,
                     fontSize = 12.sp
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    TactileBevelButton(
                         onClick = {
                             onPasteFromClipboard()?.let { text = it }
                         },
+                        isPrimary = false,
+                        height = 40.dp,
+                        bevelDepth = 2.dp,
+                        borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Paste Clipboard", fontSize = 12.sp, color = Color(0xFFDCD8CE))
+                        Text("Paste Clipboard", fontSize = 12.sp, color = ChessDesignTokens.SecondaryButtonText, fontWeight = FontWeight.SemiBold)
                     }
-                    OutlinedButton(
+                    TactileBevelButton(
                         onClick = {
                             onDismiss()
                             onPickPgnFile()
                         },
+                        isPrimary = false,
+                        height = 40.dp,
+                        bevelDepth = 2.dp,
+                        borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Open .pgn File", fontSize = 12.sp, color = Color(0xFFDCD8CE))
+                        Text("Open .pgn File", fontSize = 12.sp, color = ChessDesignTokens.SecondaryButtonText, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
+                    colors = TextFieldDefaults.outlinedTextFieldColors(
+                        focusedBorderColor = ChessDesignTokens.AccentGreen,
+                        unfocusedBorderColor = ChessDesignTokens.BorderSubtle,
+                        cursorColor = ChessDesignTokens.AccentGreenHighlight,
+                        containerColor = ChessDesignTokens.SurfaceRecessed
+                    ),
                     placeholder = {
                         Text(
                             "[Event \"Live Chess\"]\n1. e4 e5 2. Nf3 Nc6 ...",
                             fontSize = 12.sp,
-                            color = Color(0xFF7D776E)
+                            color = ChessDesignTokens.TextMuted
                         )
                     },
+                    shape = ChessDesignTokens.ButtonShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(170.dp),
                     textStyle = androidx.compose.ui.text.TextStyle(
-                        color = Color(0xFFF2EFE8),
+                        color = ChessDesignTokens.TextPrimary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp
                     )
@@ -369,20 +428,24 @@ fun ImportPgnDialog(
             }
         },
         confirmButton = {
-            Button(
+            TactileBevelButton(
                 onClick = {
                     onImportText(text)
                     onDismiss()
                 },
                 enabled = text.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF81B64C))
+                isPrimary = true,
+                height = 40.dp,
+                bevelDepth = 2.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                modifier = Modifier.width(140.dp)
             ) {
-                Text("Load & Analyze", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("Load & Analyze", color = ChessDesignTokens.TextWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = Color(0xFFBDB7AC))
+                Text("Cancel", color = ChessDesignTokens.TextSecondary)
             }
         }
     )
@@ -393,10 +456,12 @@ fun SamplesDialog(
     onDismiss: () -> Unit,
     onSelectSample: (SamplePgnEntry) -> Unit
 ) {
+    val haptics = rememberChessHaptics()
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF2B2825),
-        titleContentColor = Color(0xFFF3EFE8),
+        containerColor = ChessDesignTokens.SurfaceElevated,
+        titleContentColor = ChessDesignTokens.TextPrimary,
+        shape = ChessDesignTokens.CardShape,
         title = {
             Text("Offline Sample Games", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         },
@@ -407,11 +472,13 @@ fun SamplesDialog(
             ) {
                 items(SampleGames.all) { entry ->
                     Surface(
-                        color = Color(0xFF1F1D1A),
-                        shape = RoundedCornerShape(8.dp),
+                        color = ChessDesignTokens.SurfaceRecessed,
+                        shape = ChessDesignTokens.ButtonShape,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.ButtonShape)
                             .clickable {
+                                haptics.tap()
                                 onSelectSample(entry)
                                 onDismiss()
                             }
@@ -419,14 +486,14 @@ fun SamplesDialog(
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
                                 text = entry.title,
-                                color = Color(0xFFF3EFE8),
+                                color = ChessDesignTokens.TextPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = entry.subtitle,
-                                color = Color(0xFFA7A197),
+                                color = ChessDesignTokens.TextSecondary,
                                 fontSize = 12.sp
                             )
                         }
@@ -436,7 +503,7 @@ fun SamplesDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = Color(0xFFBDB7AC))
+                Text("Close", color = ChessDesignTokens.AccentGreenHighlight, fontWeight = FontWeight.Bold)
             }
         }
     )
@@ -448,10 +515,12 @@ fun MultiGamePickerDialog(
     onSelect: (ParsedPgnGame) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val haptics = rememberChessHaptics()
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF2B2825),
-        titleContentColor = Color(0xFFF3EFE8),
+        containerColor = ChessDesignTokens.SurfaceElevated,
+        titleContentColor = ChessDesignTokens.TextPrimary,
+        shape = ChessDesignTokens.CardShape,
         title = {
             Text("Select Game (${games.size} found)", fontWeight = FontWeight.Bold, fontSize = 17.sp)
         },
@@ -462,16 +531,20 @@ fun MultiGamePickerDialog(
             ) {
                 items(games) { game ->
                     Surface(
-                        color = Color(0xFF1F1D1A),
-                        shape = RoundedCornerShape(8.dp),
+                        color = ChessDesignTokens.SurfaceRecessed,
+                        shape = ChessDesignTokens.ButtonShape,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelect(game) }
+                            .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.ButtonShape)
+                            .clickable {
+                                haptics.tap()
+                                onSelect(game)
+                            }
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text(
                                 text = "${game.white} vs ${game.black}",
-                                color = Color(0xFFF3EFE8),
+                                color = ChessDesignTokens.TextPrimary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
                                 maxLines = 1,
@@ -479,8 +552,9 @@ fun MultiGamePickerDialog(
                             )
                             Text(
                                 text = "${game.event} • ${game.result} • ${game.mainline.size} plies",
-                                color = Color(0xFFA7A197),
-                                fontSize = 11.sp
+                                color = ChessDesignTokens.TextSecondary,
+                                fontSize = 11.sp,
+                                style = ChessDesignTokens.TabularStyle
                             )
                         }
                     }
@@ -489,7 +563,7 @@ fun MultiGamePickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = Color(0xFFBDB7AC))
+                Text("Cancel", color = ChessDesignTokens.TextSecondary)
             }
         }
     )
@@ -503,7 +577,7 @@ fun EngineInfoDialog(
     isFlipped: Boolean,
     isSoundEnabled: Boolean,
     playVsEngine: Boolean,
-    onCycleSpeed: () -> Unit,
+    onSetDepth: (Int) -> Unit,
     onCycleTheme: () -> Unit,
     onFlipBoard: () -> Unit,
     onToggleSound: () -> Unit,
@@ -511,32 +585,43 @@ fun EngineInfoDialog(
     onReAnalyze: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val haptics = rememberChessHaptics()
+    var sliderDepth by remember(analysisSpeed.depth) {
+        mutableStateOf(analysisSpeed.depth.toFloat())
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF2B2825),
-        titleContentColor = Color(0xFFF3EFE8),
+        containerColor = ChessDesignTokens.SurfaceElevated,
+        titleContentColor = ChessDesignTokens.TextPrimary,
+        shape = ChessDesignTokens.CardShape,
         title = {
             Text("Brilliant Analyser • Settings", fontWeight = FontWeight.Bold, fontSize = 17.sp)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
                 Surface(
-                    color = Color(0xFF1D1B18),
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    color = ChessDesignTokens.SurfaceRecessed,
+                    shape = ChessDesignTokens.ButtonShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.ButtonShape)
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         when (availability) {
                             is EngineAvailability.Available -> {
                                 Text(
                                     text = "Engine: ${availability.engineName}",
-                                    color = Color(0xFF9AC76B),
+                                    color = ChessDesignTokens.AccentGreenHighlight,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )
                                 Text(
                                     text = "ABI: ${availability.abi} • Offline UCI Active",
-                                    color = Color(0xFFA7A197),
+                                    color = ChessDesignTokens.TextSecondary,
                                     fontSize = 11.sp
                                 )
                             }
@@ -549,52 +634,162 @@ fun EngineInfoDialog(
                                 )
                                 Text(
                                     text = "${availability.reason}\nDevice ABIs: ${availability.deviceAbis.joinToString()}",
-                                    color = Color(0xFFA7A197),
+                                    color = ChessDesignTokens.TextSecondary,
                                     fontSize = 11.sp
                                 )
                             }
                             null -> {
-                                Text("Checking local Stockfish binary…", color = Color(0xFFBDB7AC), fontSize = 12.sp)
+                                Text("Checking local Stockfish binary…", color = ChessDesignTokens.TextSecondary, fontSize = 12.sp)
                             }
                         }
                     }
                 }
 
-                OutlinedButton(onClick = onCycleSpeed, modifier = Modifier.fillMaxWidth()) {
-                    Text("Review Speed: ${analysisSpeed.label}", color = Color(0xFFF0EDE6))
+                // Stepped Search Depth Slider matching Analysis Settings layout
+                Surface(
+                    color = ChessDesignTokens.SurfaceRecessed,
+                    shape = ChessDesignTokens.ButtonShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.ButtonShape)
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Text(
+                            text = "Analysis Settings",
+                            color = ChessDesignTokens.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Search Depth",
+                                color = ChessDesignTokens.TextSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "${sliderDepth.roundToInt()}",
+                                color = ChessDesignTokens.AccentGreen,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                style = ChessDesignTokens.TabularStyle
+                            )
+                        }
+                        Slider(
+                            value = sliderDepth,
+                            onValueChange = { raw ->
+                                val stepped = raw.roundToInt()
+                                    .coerceIn(AnalysisSpeed.MIN_DEPTH, AnalysisSpeed.MAX_DEPTH)
+                                if (stepped != sliderDepth.roundToInt()) {
+                                    haptics.move()
+                                    onSetDepth(stepped)
+                                }
+                                sliderDepth = stepped.toFloat()
+                            },
+                            valueRange = AnalysisSpeed.MIN_DEPTH.toFloat()..AnalysisSpeed.MAX_DEPTH.toFloat(),
+                            steps = (AnalysisSpeed.MAX_DEPTH - AnalysisSpeed.MIN_DEPTH) - 1,
+                            colors = SliderDefaults.colors(
+                                thumbColor = ChessDesignTokens.AccentGreen,
+                                activeTrackColor = ChessDesignTokens.AccentGreen,
+                                activeTickColor = Color(0xFFBBE095),
+                                inactiveTrackColor = Color(0xFF42434A),
+                                inactiveTickColor = Color(0xFF7D7E86)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = analysisSpeed.label,
+                                color = ChessDesignTokens.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = ChessDesignTokens.TabularStyle
+                            )
+                            Text(
+                                text = "${analysisSpeed.moveTimeMs}ms max/ply",
+                                color = ChessDesignTokens.TextMuted,
+                                fontSize = 10.5.sp,
+                                style = ChessDesignTokens.TabularStyle
+                            )
+                        }
+                    }
                 }
-                OutlinedButton(onClick = onCycleTheme, modifier = Modifier.fillMaxWidth()) {
-                    Text("Board Theme: ${boardTheme.displayName}", color = Color(0xFFF0EDE6))
+                TactileBevelButton(
+                    onClick = onCycleTheme,
+                    isPrimary = false,
+                    height = 40.dp,
+                    bevelDepth = 2.dp,
+                    borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Board Theme: ${boardTheme.displayName}", color = ChessDesignTokens.SecondaryButtonText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onFlipBoard, modifier = Modifier.weight(1f)) {
-                        Text(if (isFlipped) "Flip: Black" else "Flip: White", color = Color(0xFFF0EDE6), fontSize = 12.sp)
+                    TactileBevelButton(
+                        onClick = onFlipBoard,
+                        isPrimary = false,
+                        height = 40.dp,
+                        bevelDepth = 2.dp,
+                        borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (isFlipped) "Flip: Black" else "Flip: White", color = ChessDesignTokens.SecondaryButtonText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    OutlinedButton(onClick = onToggleSound, modifier = Modifier.weight(1f)) {
-                        Text(if (isSoundEnabled) "Sound: On" else "Sound: Off", color = Color(0xFFF0EDE6), fontSize = 12.sp)
+                    TactileBevelButton(
+                        onClick = onToggleSound,
+                        isPrimary = false,
+                        height = 40.dp,
+                        bevelDepth = 2.dp,
+                        borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (isSoundEnabled) "Sound: On" else "Sound: Off", color = ChessDesignTokens.SecondaryButtonText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                OutlinedButton(onClick = onTogglePlayVsSf, modifier = Modifier.fillMaxWidth()) {
+                TactileBevelButton(
+                    onClick = onTogglePlayVsSf,
+                    isPrimary = false,
+                    height = 40.dp,
+                    bevelDepth = 2.dp,
+                    borderStroke = BorderStroke(
+                        1.dp,
+                        if (playVsEngine) ChessDesignTokens.AccentGreen else ChessDesignTokens.BorderSubtle
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
                         text = if (playVsEngine) "Play vs Stockfish: ON" else "Play vs Stockfish: OFF",
-                        color = if (playVsEngine) Color(0xFF9AC76B) else Color(0xFFF0EDE6)
+                        color = if (playVsEngine) ChessDesignTokens.AccentGreenHighlight else ChessDesignTokens.SecondaryButtonText,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp
                     )
                 }
-                Button(
+                TactileBevelButton(
                     onClick = {
                         onReAnalyze()
                         onDismiss()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF81B64C)),
+                    isPrimary = true,
+                    height = 44.dp,
+                    bevelDepth = 3.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Re-Analyze Full Game", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Re-Analyze Full Game", color = ChessDesignTokens.TextWhite, fontWeight = FontWeight.Bold)
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Done", color = Color(0xFF9AC76B), fontWeight = FontWeight.Bold)
+                Text("Done", color = ChessDesignTokens.AccentGreenHighlight, fontWeight = FontWeight.Bold)
             }
         }
     )

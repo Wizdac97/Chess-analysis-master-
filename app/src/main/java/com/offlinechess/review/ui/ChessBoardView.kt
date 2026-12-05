@@ -1,8 +1,15 @@
 package com.offlinechess.review.ui
 
 import android.graphics.Paint
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -15,19 +22,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -38,9 +51,14 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.offlinechess.review.analysis.MoveClassification
 import com.offlinechess.review.chess.ChessMove
 import com.offlinechess.review.chess.ChessPosition
@@ -49,9 +67,25 @@ import com.offlinechess.review.chess.PieceColor
 import com.offlinechess.review.chess.PieceType
 import com.offlinechess.review.chess.Square
 import com.offlinechess.review.ui.ChessPieceRenderer.drawPiece
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
+import kotlinx.coroutines.launch
+
+private data class AnimatedPieceSlide(
+    val squareNow: Int,
+    val fromNorm: Offset,
+    val toNorm: Offset,
+    val piece: Piece
+)
+
+private data class CapturedPieceFade(
+    val square: Int,
+    val piece: Piece,
+    val isFadeIn: Boolean
+)
 
 @Composable
 fun ChessBoardView(
@@ -64,11 +98,181 @@ fun ChessBoardView(
     isFlipped: Boolean,
     boardTheme: BoardTheme,
     onMoveAttempt: (fromSq: Int, toSq: Int) -> Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    pendingPromotion: Pair<Int, Int>? = null,
+    onSelectPromotion: ((PieceType) -> Unit)? = null,
+    onDismissPromotion: (() -> Unit)? = null,
+    onIllegalMove: (() -> Unit)? = null
 ) {
+    val haptics = rememberChessHaptics()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+
+    var boardWidthPx by remember { mutableStateOf(0) }
     var selectedSq by remember(position) { mutableStateOf<Int?>(null) }
     var dragFromSq by remember { mutableStateOf<Int?>(null) }
     var dragOffset by remember { mutableStateOf<Offset?>(null) }
+
+    // Smooth piece transition state (tap slide, castling, capture fade, illegal glide-back)
+    var prevPosition by remember { mutableStateOf(position) }
+    var prevLastMove by remember { mutableStateOf(lastMove) }
+    var pendingDragDropNorm by remember { mutableStateOf<Pair<Int, Offset>?>(null) }
+
+    val slideProgress = remember { Animatable(1f) }
+    var activeSlides by remember { mutableStateOf<List<AnimatedPieceSlide>>(emptyList()) }
+    var activeCaptureFade by remember { mutableStateOf<CapturedPieceFade?>(null) }
+
+    val glideBackProgress = remember { Animatable(1f) }
+    var glideBackSlide by remember { mutableStateOf<AnimatedPieceSlide?>(null) }
+
+    val dragLiftProgress by animateFloatAsState(
+        targetValue = if (dragFromSq != null) 1f else 0f,
+        animationSpec = spring(
+            stiffness = Spring.StiffnessHigh,
+            dampingRatio = Spring.DampingRatioNoBouncy
+        )
+    )
+
+    LaunchedEffect(position, lastMove) {
+        val prevPos = prevPosition
+        val prevMv = prevLastMove
+        val dropHint = pendingDragDropNorm
+        prevPosition = position
+        prevLastMove = lastMove
+        pendingDragDropNorm = null
+
+        if (prevPos == position) return@LaunchedEffect
+
+        var diffCount = 0
+        for (sq in 0..63) {
+            if (prevPos.pieceAt(sq) != position.pieceAt(sq)) {
+                diffCount++
+                if (diffCount > 4) break
+            }
+        }
+
+        val slides = mutableListOf<AnimatedPieceSlide>()
+        var capFade: CapturedPieceFade? = null
+        var durationMs = ChessDesignTokens.PIECE_SLIDE_MS
+
+        val isForwardMove = lastMove != null &&
+            diffCount in 2..4 &&
+            prevPos.pieceAt(lastMove.from) != null &&
+            position.pieceAt(lastMove.from) == null &&
+            position.pieceAt(lastMove.to) != null
+
+        val isBackwardMove = !isForwardMove &&
+            prevMv != null &&
+            diffCount in 2..4 &&
+            prevPos.pieceAt(prevMv.to) != null &&
+            position.pieceAt(prevMv.to) == null &&
+            position.pieceAt(prevMv.from) != null
+
+        when {
+            isForwardMove && lastMove != null -> {
+                val movedPiece = position.pieceAt(lastMove.to)!!
+                val defaultFromNorm = squareToGridOffset(lastMove.from, isFlipped)
+                val startNorm = if (dropHint != null && dropHint.first == lastMove.to) {
+                    durationMs = 95
+                    dropHint.second
+                } else {
+                    defaultFromNorm
+                }
+                slides += AnimatedPieceSlide(
+                    squareNow = lastMove.to,
+                    fromNorm = startNorm,
+                    toNorm = squareToGridOffset(lastMove.to, isFlipped),
+                    piece = movedPiece
+                )
+
+                if (lastMove.isCastling ||
+                    (movedPiece.type == PieceType.KING && abs(Square.fileOf(lastMove.to) - Square.fileOf(lastMove.from)) == 2)
+                ) {
+                    val rank = Square.rankOf(lastMove.to)
+                    val kingside = Square.fileOf(lastMove.to) > Square.fileOf(lastMove.from)
+                    val rookFrom = Square.of(if (kingside) 7 else 0, rank)
+                    val rookTo = Square.of(if (kingside) 5 else 3, rank)
+                    val rook = position.pieceAt(rookTo)
+                    if (rook != null) {
+                        slides += AnimatedPieceSlide(
+                            squareNow = rookTo,
+                            fromNorm = squareToGridOffset(rookFrom, isFlipped),
+                            toNorm = squareToGridOffset(rookTo, isFlipped),
+                            piece = rook
+                        )
+                    }
+                }
+
+                val capturedDirect = prevPos.pieceAt(lastMove.to)
+                val epSq = if (lastMove.isEnPassant) {
+                    Square.of(Square.fileOf(lastMove.to), Square.rankOf(lastMove.from))
+                } else -1
+                val capturedEp = if (epSq >= 0) prevPos.pieceAt(epSq) else null
+                when {
+                    capturedDirect != null -> capFade = CapturedPieceFade(lastMove.to, capturedDirect, isFadeIn = false)
+                    capturedEp != null -> capFade = CapturedPieceFade(epSq, capturedEp, isFadeIn = false)
+                }
+
+                if (position.isInCheck()) {
+                    haptics.checkOrEnd()
+                }
+            }
+
+            isBackwardMove && prevMv != null -> {
+                val undonePiece = position.pieceAt(prevMv.from)!!
+                slides += AnimatedPieceSlide(
+                    squareNow = prevMv.from,
+                    fromNorm = squareToGridOffset(prevMv.to, isFlipped),
+                    toNorm = squareToGridOffset(prevMv.from, isFlipped),
+                    piece = undonePiece
+                )
+
+                if (prevMv.isCastling ||
+                    (undonePiece.type == PieceType.KING && abs(Square.fileOf(prevMv.to) - Square.fileOf(prevMv.from)) == 2)
+                ) {
+                    val rank = Square.rankOf(prevMv.to)
+                    val kingside = Square.fileOf(prevMv.to) > Square.fileOf(prevMv.from)
+                    val rookFrom = Square.of(if (kingside) 7 else 0, rank)
+                    val rookTo = Square.of(if (kingside) 5 else 3, rank)
+                    val rook = position.pieceAt(rookFrom)
+                    if (rook != null) {
+                        slides += AnimatedPieceSlide(
+                            squareNow = rookFrom,
+                            fromNorm = squareToGridOffset(rookTo, isFlipped),
+                            toNorm = squareToGridOffset(rookFrom, isFlipped),
+                            piece = rook
+                        )
+                    }
+                }
+
+                val restoredDirect = position.pieceAt(prevMv.to)
+                val epSq = if (prevMv.isEnPassant) {
+                    Square.of(Square.fileOf(prevMv.to), Square.rankOf(prevMv.from))
+                } else -1
+                val restoredEp = if (epSq >= 0) position.pieceAt(epSq) else null
+                when {
+                    restoredDirect != null -> capFade = CapturedPieceFade(prevMv.to, restoredDirect, isFadeIn = true)
+                    restoredEp != null -> capFade = CapturedPieceFade(epSq, restoredEp, isFadeIn = true)
+                }
+            }
+        }
+
+        if (slides.isEmpty()) {
+            activeSlides = emptyList()
+            activeCaptureFade = null
+            slideProgress.snapTo(1f)
+        } else {
+            activeSlides = slides
+            activeCaptureFade = capFade
+            slideProgress.snapTo(0f)
+            slideProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = durationMs, easing = FastOutSlowInEasing)
+            )
+            activeSlides = emptyList()
+            activeCaptureFade = null
+        }
+    }
 
     val legalMoves = remember(position) { position.legalMoves() }
     val legalTargetsForSelected = remember(selectedSq, legalMoves) {
@@ -111,7 +315,11 @@ fun ChessBoardView(
     Box(
         modifier = modifier
             .aspectRatio(1f)
+            .shadow(4.dp, ChessDesignTokens.BoardContainerShape, clip = false)
+            .clip(ChessDesignTokens.BoardContainerShape)
+            .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.BoardContainerShape)
             .background(Color(boardTheme.darkSquareArgb))
+            .onSizeChanged { boardWidthPx = it.width }
     ) {
         Canvas(
             modifier = Modifier
@@ -121,17 +329,26 @@ fun ChessBoardView(
                         val sqSize = size.width / 8f
                         val sq = offsetToSquare(offset, sqSize, isFlipped) ?: return@detectTapGestures
                         val currentSel = selectedSq
+                        val tappedPiece = position.pieceAt(sq)
+                        val tappedOwnPiece = tappedPiece != null && tappedPiece.color == position.sideToMove
                         if (currentSel != null && currentSel != sq) {
+                            val isCapture = tappedPiece != null ||
+                                (position.pieceAt(currentSel)?.type == PieceType.PAWN &&
+                                    Square.fileOf(currentSel) != Square.fileOf(sq))
                             if (onMoveAttempt(currentSel, sq)) {
+                                if (isCapture) haptics.capture() else haptics.move()
                                 selectedSq = null
                                 return@detectTapGestures
+                            } else if (!tappedOwnPiece) {
+                                haptics.illegal()
+                                onIllegalMove?.invoke()
                             }
                         }
-                        val piece = position.pieceAt(sq)
-                        selectedSq = if (piece != null && piece.color == position.sideToMove && currentSel != sq) {
-                            sq
+                        if (tappedOwnPiece && currentSel != sq) {
+                            haptics.tap()
+                            selectedSq = sq
                         } else {
-                            null
+                            selectedSq = null
                         }
                     }
                 }
@@ -142,6 +359,8 @@ fun ChessBoardView(
                             val sq = offsetToSquare(startOffset, sqSize, isFlipped)
                             val piece = sq?.let { position.pieceAt(it) }
                             if (sq != null && piece != null && piece.color == position.sideToMove) {
+                                haptics.tap()
+                                glideBackSlide = null
                                 dragFromSq = sq
                                 selectedSq = sq
                                 dragOffset = startOffset
@@ -159,8 +378,43 @@ fun ChessBoardView(
                             if (from != null && dropPos != null) {
                                 val sqSize = size.width / 8f
                                 val to = offsetToSquare(dropPos, sqSize, isFlipped)
+                                val dropTopLeftNorm = Offset(
+                                    (dropPos.x - sqSize * 0.5f) / sqSize,
+                                    (dropPos.y - sqSize * (0.5f + ChessDesignTokens.DRAG_THUMB_LIFT_FRACTION)) / sqSize
+                                )
                                 if (to != null && to != from) {
-                                    onMoveAttempt(from, to)
+                                    val isCapture = position.pieceAt(to) != null ||
+                                        (position.pieceAt(from)?.type == PieceType.PAWN &&
+                                            Square.fileOf(from) != Square.fileOf(to))
+                                    pendingDragDropNorm = to to dropTopLeftNorm
+                                    if (onMoveAttempt(from, to)) {
+                                        if (isCapture) haptics.capture() else haptics.move()
+                                    } else {
+                                        pendingDragDropNorm = null
+                                        haptics.illegal()
+                                        onIllegalMove?.invoke()
+                                        val draggedPiece = position.pieceAt(from)
+                                        if (draggedPiece != null) {
+                                            val targetNorm = squareToGridOffset(from, isFlipped)
+                                            scope.launch {
+                                                glideBackSlide = AnimatedPieceSlide(
+                                                    squareNow = from,
+                                                    fromNorm = dropTopLeftNorm,
+                                                    toNorm = targetNorm,
+                                                    piece = draggedPiece
+                                                )
+                                                glideBackProgress.snapTo(0f)
+                                                glideBackProgress.animateTo(
+                                                    targetValue = 1f,
+                                                    animationSpec = tween(
+                                                        durationMillis = ChessDesignTokens.PIECE_SLIDE_MS,
+                                                        easing = FastOutSlowInEasing
+                                                    )
+                                                )
+                                                glideBackSlide = null
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             dragFromSq = null
@@ -178,8 +432,13 @@ fun ChessBoardView(
             val lightColor = Color(boardTheme.lightSquareArgb)
             val darkColor = Color(boardTheme.darkSquareArgb)
             val highlightColor = Color(boardTheme.highlightArgb)
+            val curDrag = dragOffset
+            val activeDragSq = dragFromSq
+            val hoveredSq = if (activeDragSq != null && curDrag != null) {
+                offsetToSquare(curDrag, sqSize, isFlipped)
+            } else null
 
-            // 1. 64 Squares & last move / selection / check highlights
+            // 1. 64 Squares & Last Move / Selected / Check Glow Highlights
             for (rank in 0..7) {
                 for (file in 0..7) {
                     val sq = Square.of(file, rank)
@@ -194,14 +453,14 @@ fun ChessBoardView(
 
                     if (lastMove != null && (sq == lastMove.from || sq == lastMove.to)) {
                         drawRect(
-                            color = highlightColor.copy(alpha = 0.52f),
+                            color = highlightColor.copy(alpha = 0.50f),
                             topLeft = topLeft,
                             size = Size(sqSize, sqSize)
                         )
                     }
                     if (sq == selectedSq || sq == dragFromSq) {
                         drawRect(
-                            color = Color(0xFFF6F669).copy(alpha = 0.62f),
+                            color = ChessDesignTokens.BoardSelectedHighlight.copy(alpha = 0.65f),
                             topLeft = topLeft,
                             size = Size(sqSize, sqSize)
                         )
@@ -211,20 +470,38 @@ fun ChessBoardView(
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    Color(0xFFE53935).copy(alpha = 0.90f),
-                                    Color(0xFFE53935).copy(alpha = 0.0f)
+                                    ChessDesignTokens.KingCheckGlow.copy(alpha = 0.92f),
+                                    ChessDesignTokens.KingCheckGlow.copy(alpha = 0.45f),
+                                    ChessDesignTokens.KingCheckGlow.copy(alpha = 0.0f)
                                 ),
                                 center = center,
-                                radius = sqSize * 0.55f
+                                radius = sqSize * 0.54f
                             ),
-                            radius = sqSize * 0.55f,
+                            radius = sqSize * 0.54f,
                             center = center
                         )
                     }
                 }
             }
 
-            // 2. Clean Chess.com corner rank & file coordinates
+            // 2. Drag Hovered Square Halo (subtle circular target halo beneath the finger)
+            if (hoveredSq != null) {
+                val (hCol, hRow) = squareToGrid(hoveredSq, isFlipped)
+                val haloCenter = Offset((hCol + 0.5f) * sqSize, (hRow + 0.5f) * sqSize)
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.24f),
+                    radius = sqSize * 0.60f,
+                    center = haloCenter
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.42f),
+                    radius = sqSize * 0.50f,
+                    center = haloCenter,
+                    style = Stroke(width = sqSize * 0.04f)
+                )
+            }
+
+            // 3. Integrated Corner Rank & File Coordinates (bold inverse square colors)
             labelPaint.textSize = sqSize * 0.19f
             for (row in 0..7) {
                 val rankChar = if (isFlipped) ('1'.code + row).toChar() else ('8'.code - row).toChar()
@@ -235,7 +512,7 @@ fun ChessBoardView(
                     canvas.nativeCanvas.drawText(
                         rankChar.toString(),
                         sqSize * 0.07f,
-                        row * sqSize + sqSize * 0.23f,
+                        row * sqSize + sqSize * 0.22f,
                         labelPaint
                     )
                 }
@@ -255,35 +532,71 @@ fun ChessBoardView(
                 }
             }
 
-            // 3. Draw pieces (skipping dragged piece drawn last)
+            // 4. Captured Piece Fade-out / Undo Fade-in Micro-Animation
+            val capFade = activeCaptureFade
+            if (capFade != null && slideProgress.value < 1f) {
+                val (cCol, cRow) = squareToGrid(capFade.square, isFlipped)
+                val t = slideProgress.value
+                val capAlpha = if (capFade.isFadeIn) t else 1f - t
+                val capScale = if (capFade.isFadeIn) 0.72f + 0.28f * t else 1f - 0.36f * t
+                drawPiece(
+                    piece = capFade.piece,
+                    topLeft = Offset(cCol * sqSize, cRow * sqSize),
+                    squareSize = sqSize,
+                    alpha = capAlpha.coerceIn(0f, 1f),
+                    scale = capScale
+                )
+            }
+
+            // 5. Static Pieces (skipping dragged piece, animated slides, and fading restored piece)
+            val animatedSquares = buildSet {
+                activeSlides.forEach { add(it.squareNow) }
+                glideBackSlide?.let { add(it.squareNow) }
+                if (capFade != null && capFade.isFadeIn && slideProgress.value < 1f) {
+                    add(capFade.square)
+                }
+            }
             for (sq in 0..63) {
-                if (sq == dragFromSq) continue
+                if (sq == dragFromSq || sq in animatedSquares) continue
                 val piece = position.pieceAt(sq) ?: continue
                 val (col, row) = squareToGrid(sq, isFlipped)
                 drawPiece(piece, Offset(col * sqSize, row * sqSize), sqSize)
             }
 
-            // 4. Legal move target dots / capture rings
+            // 6. Animated Sliding Pieces (165ms FastOutSlowIn tap-to-move, castling, undo)
+            if (activeSlides.isNotEmpty()) {
+                val t = slideProgress.value
+                for (slide in activeSlides) {
+                    val normPos = lerp(slide.fromNorm, slide.toNorm, t)
+                    drawPiece(
+                        piece = slide.piece,
+                        topLeft = Offset(normPos.x * sqSize, normPos.y * sqSize),
+                        squareSize = sqSize
+                    )
+                }
+            }
+
+            // 7. Legal Move Hints: dark 28% dots on empty squares, hollow ring on captures
             for (targetSq in activeTargets) {
                 val (col, row) = squareToGrid(targetSq, isFlipped)
                 val center = Offset((col + 0.5f) * sqSize, (row + 0.5f) * sqSize)
                 if (position.pieceAt(targetSq) != null) {
                     drawCircle(
-                        color = Color(0xFF1F1F1F).copy(alpha = 0.28f),
-                        radius = sqSize * 0.43f,
+                        color = ChessDesignTokens.BoardLegalHint,
+                        radius = sqSize * 0.42f,
                         center = center,
-                        style = Stroke(width = sqSize * 0.09f)
+                        style = Stroke(width = sqSize * 0.092f)
                     )
                 } else {
                     drawCircle(
-                        color = Color(0xFF1F1F1F).copy(alpha = 0.24f),
-                        radius = sqSize * 0.16f,
+                        color = ChessDesignTokens.BoardLegalHint,
+                        radius = sqSize * 0.14f,
                         center = center
                     )
                 }
             }
 
-            // 5. Real-time Stockfish PV arrows (verified legal in current position)
+            // 8. Real-time Stockfish PV arrows
             if (showBestMoveArrow) {
                 secondMovePair?.takeIf { it != bestMovePair }?.let { (from, to) ->
                     drawBoardArrow(
@@ -303,7 +616,7 @@ fun ChessBoardView(
                             MoveClassification.BOOK
                         )
                     ) {
-                        Color(0xFF81B64C).copy(alpha = 0.88f)
+                        ChessDesignTokens.AccentGreen.copy(alpha = 0.88f)
                     } else {
                         Color(0xFFF5A623).copy(alpha = 0.86f)
                     }
@@ -318,8 +631,8 @@ fun ChessBoardView(
                 }
             }
 
-            // 6. Chess.com-style classification badge on top-right corner of destination square
-            if (lastMove != null && lastMoveClassification != null) {
+            // 9. Classification Badge on Top-Right Corner of Destination Square
+            if (lastMove != null && lastMoveClassification != null && slideProgress.value >= 0.65f) {
                 val (col, row) = squareToGrid(lastMove.to, isFlipped)
                 val badgeRadius = sqSize * 0.21f
                 val badgeCenter = Offset(
@@ -335,21 +648,160 @@ fun ChessBoardView(
                 )
             }
 
-            // 7. Dragged piece under finger
-            val activeDragSq = dragFromSq
-            val curDrag = dragOffset
+            // 10. Illegal Drag Glide-Back Animation
+            glideBackSlide?.let { g ->
+                val normPos = lerp(g.fromNorm, g.toNorm, glideBackProgress.value)
+                drawPiece(
+                    piece = g.piece,
+                    topLeft = Offset(normPos.x * sqSize, normPos.y * sqSize),
+                    squareSize = sqSize
+                )
+            }
+
+            // 11. Active Dragged Piece Under Finger (1.20x lift, elevated shadow, upward thumb clearance)
             if (activeDragSq != null && curDrag != null) {
                 val piece = position.pieceAt(activeDragSq)
                 if (piece != null) {
+                    val liftScale = 1f + (ChessDesignTokens.DRAG_LIFT_SCALE - 1f) * dragLiftProgress
+                    val yLiftPx = sqSize * (0.5f + ChessDesignTokens.DRAG_THUMB_LIFT_FRACTION * dragLiftProgress)
                     drawPiece(
                         piece = piece,
-                        topLeft = Offset(curDrag.x - sqSize * 0.5f, curDrag.y - sqSize * 0.65f),
-                        squareSize = sqSize * 1.08f,
-                        alpha = 0.94f
+                        topLeft = Offset(curDrag.x - sqSize * 0.5f, curDrag.y - yLiftPx),
+                        squareSize = sqSize,
+                        alpha = 0.96f,
+                        scale = liftScale,
+                        elevationFraction = dragLiftProgress
                     )
                 }
             }
         }
+
+        // Floating vertical Promotion Picker anchored cleanly to the promotion square
+        if (pendingPromotion != null && onSelectPromotion != null && onDismissPromotion != null && boardWidthPx > 0) {
+            val targetSq = pendingPromotion.second
+            val (col, row) = squareToGrid(targetSq, isFlipped)
+            val sqPx = boardWidthPx / 8f
+            val pickerWidthPx = max(sqPx.toInt(), with(density) { 52.dp.roundToPx() })
+            val itemHeightPx = pickerWidthPx
+            val closeHeightPx = with(density) { 26.dp.roundToPx() }
+            val totalHeightPx = itemHeightPx * 4 + closeHeightPx
+
+            val anchorAtBottom = row >= 4
+            val xPx = (col * sqPx + (sqPx - pickerWidthPx) / 2f)
+                .toInt()
+                .coerceIn(0, (boardWidthPx - pickerWidthPx).coerceAtLeast(0))
+            val yPx = if (anchorAtBottom) {
+                (((row + 1) * sqPx).toInt() - totalHeightPx).coerceAtLeast(0)
+            } else {
+                (row * sqPx).toInt().coerceIn(0, (boardWidthPx - totalHeightPx).coerceAtLeast(0))
+            }
+
+            val options = if (anchorAtBottom) {
+                listOf(PieceType.KNIGHT, PieceType.BISHOP, PieceType.ROOK, PieceType.QUEEN)
+            } else {
+                listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT)
+            }
+            val itemDp = with(density) { pickerWidthPx.toDp() }
+
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(xPx, yPx),
+                onDismissRequest = onDismissPromotion,
+                properties = PopupProperties(focusable = true, dismissOnBackPress = true, dismissOnClickOutside = true)
+            ) {
+                Surface(
+                    color = ChessDesignTokens.SurfaceElevated,
+                    shape = ChessDesignTokens.CardShape,
+                    shadowElevation = 10.dp,
+                    modifier = Modifier
+                        .width(itemDp)
+                        .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.CardShape)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (!anchorAtBottom) {
+                            options.forEach { pieceType ->
+                                PromotionPieceCell(
+                                    color = position.sideToMove,
+                                    pieceType = pieceType,
+                                    size = itemDp,
+                                    onSelect = {
+                                        haptics.tap()
+                                        onSelectPromotion(pieceType)
+                                    }
+                                )
+                            }
+                            PromotionCancelStrip(
+                                width = itemDp,
+                                onDismiss = onDismissPromotion
+                            )
+                        } else {
+                            PromotionCancelStrip(
+                                width = itemDp,
+                                onDismiss = onDismissPromotion
+                            )
+                            options.forEach { pieceType ->
+                                PromotionPieceCell(
+                                    color = position.sideToMove,
+                                    pieceType = pieceType,
+                                    size = itemDp,
+                                    onSelect = {
+                                        haptics.tap()
+                                        onSelectPromotion(pieceType)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PromotionPieceCell(
+    color: PieceColor,
+    pieceType: PieceType,
+    size: androidx.compose.ui.unit.Dp,
+    onSelect: () -> Unit
+) {
+    TactilePressBox(
+        onClick = onSelect,
+        pressedScale = 0.90f,
+        shape = RoundedCornerShape(6.dp),
+        modifier = Modifier
+            .size(size)
+            .padding(2.dp)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawPiece(
+                piece = Piece(color, pieceType),
+                topLeft = Offset.Zero,
+                squareSize = this.size.minDimension
+            )
+        }
+    }
+}
+
+@Composable
+private fun PromotionCancelStrip(
+    width: androidx.compose.ui.unit.Dp,
+    onDismiss: () -> Unit
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .width(width)
+            .background(ChessDesignTokens.SurfaceRecessed)
+            .clickable(onClick = onDismiss)
+            .padding(vertical = 4.dp)
+    ) {
+        Text(
+            text = "×",
+            color = ChessDesignTokens.TextSecondary,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp
+        )
     }
 }
 
@@ -359,11 +811,13 @@ fun PromotionPickerDialog(
     onSelect: (PieceType) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val haptics = rememberChessHaptics()
     val options = listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT)
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF262421),
-        titleContentColor = Color(0xFFF0EDE6),
+        containerColor = ChessDesignTokens.SurfaceElevated,
+        titleContentColor = ChessDesignTokens.TextPrimary,
+        shape = ChessDesignTokens.CardShape,
         title = {
             Text("Promote Pawn", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         },
@@ -374,18 +828,22 @@ fun PromotionPickerDialog(
             ) {
                 options.forEach { pieceType ->
                     Surface(
-                        color = Color(0xFF33302C),
-                        shape = RoundedCornerShape(10.dp),
+                        color = ChessDesignTokens.SurfaceRecessed,
+                        shape = ChessDesignTokens.ButtonShape,
                         modifier = Modifier
                             .size(58.dp)
-                            .clickable { onSelect(pieceType) }
+                            .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.ButtonShape)
+                            .clickable {
+                                haptics.tap()
+                                onSelect(pieceType)
+                            }
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                             modifier = Modifier.padding(4.dp)
                         ) {
-                            Canvas(modifier = Modifier.size(42.dp)) {
+                            Canvas(modifier = Modifier.size(44.dp)) {
                                 drawPiece(
                                     Piece(color, pieceType),
                                     Offset.Zero,
@@ -453,6 +911,11 @@ private fun squareToGrid(sq: Int, isFlipped: Boolean): Pair<Int, Int> {
     val col = if (isFlipped) 7 - file else file
     val row = if (isFlipped) rank else 7 - rank
     return col to row
+}
+
+private fun squareToGridOffset(sq: Int, isFlipped: Boolean): Offset {
+    val (col, row) = squareToGrid(sq, isFlipped)
+    return Offset(col.toFloat(), row.toFloat())
 }
 
 private fun offsetToSquare(offset: Offset, sqSize: Float, isFlipped: Boolean): Int? {

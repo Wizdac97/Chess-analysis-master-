@@ -1,6 +1,9 @@
 package com.offlinechess.review.ui
 
 import android.app.Application
+import android.net.Uri
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.offlinechess.review.analysis.GameReviewSummary
@@ -8,11 +11,13 @@ import com.offlinechess.review.analysis.MoveClassifier
 import com.offlinechess.review.analysis.MoveEvaluationResult
 import com.offlinechess.review.audio.ChessSoundEffect
 import com.offlinechess.review.audio.ChessSoundPlayer
+import com.offlinechess.review.chess.CastlingRights
 import com.offlinechess.review.chess.ChessMove
 import com.offlinechess.review.chess.ChessPosition
 import com.offlinechess.review.chess.GameStatus
 import com.offlinechess.review.chess.OpeningBook
 import com.offlinechess.review.chess.OpeningInfo
+import com.offlinechess.review.chess.Piece
 import com.offlinechess.review.chess.PieceColor
 import com.offlinechess.review.chess.PieceType
 import com.offlinechess.review.engine.EngineAvailability
@@ -21,7 +26,16 @@ import com.offlinechess.review.engine.StockfishEngine
 import com.offlinechess.review.pgn.ParsedPgnGame
 import com.offlinechess.review.pgn.PgnMoveNode
 import com.offlinechess.review.pgn.PgnParser
+import com.offlinechess.review.vision.BoardCropRegion
+import com.offlinechess.review.vision.BoardRecognizer
+import com.offlinechess.review.vision.FenPositionValidator
+import com.offlinechess.review.vision.ImageBitmapLoader
+import com.offlinechess.review.vision.PixelImage
+import com.offlinechess.review.vision.PositionValidationResult
+import com.offlinechess.review.vision.RecognizedBoardResult
+import com.offlinechess.review.vision.TemplateBoardRecognizer
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +43,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class BoardTheme(
     val displayName: String,
@@ -36,7 +51,7 @@ enum class BoardTheme(
     val darkSquareArgb: Long,
     val highlightArgb: Long
 ) {
-    CLASSIC_GREEN("Tournament Green", 0xFFEBECD0, 0xFF739552, 0xFFF5F682),
+    CLASSIC_GREEN("Tournament Green", 0xFFEEEED2, 0xFF769656, 0xFFF5F682),
     WOOD_BROWN("Walnut Wood", 0xFFF0D9B5, 0xFFB58863, 0xFFCDD26A),
     MIDNIGHT_BLUE("Slate Blue", 0xFFDEE3E6, 0xFF6B8BA4, 0xFF9BC53D)
 }
@@ -46,9 +61,27 @@ enum class AnalysisSpeed(
     val depth: Int,
     val moveTimeMs: Long
 ) {
-    FAST("Fast (d12)", 12, 180L),
-    BALANCED("Balanced (d13)", 13, 260L),
-    DEEP("Deep (d16)", 16, 520L)
+    QUICK("Quick (d10)", 10, 180L),
+    TURBO("Fast (d11)", 11, 220L),
+    FAST("Fast (d12)", 12, 280L),
+    BALANCED("Balanced (d13)", 13, 360L),
+    STANDARD("Standard (d14)", 14, 480L),
+    THOROUGH("Thorough (d15)", 15, 640L),
+    DEEP("Deep (d16)", 16, 850L),
+    VERY_DEEP("Strong (d17)", 17, 1150L),
+    MASTER("Master (d18)", 18, 1500L),
+    GRANDMASTER("GM (d19)", 19, 2000L),
+    MAX("Maximum (d20)", 20, 2600L);
+
+    companion object {
+        const val MIN_DEPTH = 10
+        const val MAX_DEPTH = 20
+
+        fun fromDepth(depth: Int): AnalysisSpeed {
+            val clamped = depth.coerceIn(MIN_DEPTH, MAX_DEPTH)
+            return values().firstOrNull { it.depth == clamped } ?: BALANCED
+        }
+    }
 }
 
 data class CapturedMaterialInfo(
@@ -95,13 +128,57 @@ data class ReviewUiState(
     val humanColor: PieceColor = PieceColor.WHITE,
     val showReportScreen: Boolean = false,
     val pendingPromotion: Pair<Int, Int>? = null,
-    val statusBannerMessage: String? = null
+    val statusBannerMessage: String? = null,
+    val isDecodingScanImage: Boolean = false,
+    val boardScanSession: BoardScanSession? = null
 )
+
+enum class BoardScanStep {
+    CROPPING,
+    VERIFYING
+}
+
+enum class CastlingFlag {
+    WHITE_KING_SIDE,
+    WHITE_QUEEN_SIDE,
+    BLACK_KING_SIDE,
+    BLACK_QUEEN_SIDE
+}
+
+sealed class BoardEditTool {
+    data class PlacePiece(val piece: Piece) : BoardEditTool()
+    object ClearSquare : BoardEditTool()
+}
+
+data class BoardScanSession(
+    val step: BoardScanStep = BoardScanStep.CROPPING,
+    val sourceBitmap: ImageBitmap,
+    val pixelImage: PixelImage,
+    val cropRegion: BoardCropRegion,
+    val autoDetectedRegion: BoardCropRegion?,
+    val isRecognizing: Boolean = false,
+    val detectionConfidence: Float = 0f,
+    val meanPieceConfidence: Float = 0f,
+    val visualPieces: List<Piece?> = List(64) { null },
+    val isFlipped: Boolean = false,
+    val sideToMove: PieceColor = PieceColor.WHITE,
+    val castlingRights: CastlingRights = CastlingRights.NONE,
+    val highlightVisualIndices: Set<Int> = emptySet(),
+    val selectedTool: BoardEditTool = BoardEditTool.ClearSquare,
+    val validation: PositionValidationResult = PositionValidationResult(false, emptyList(), null)
+) {
+    fun currentBoardArray(): Array<Piece?> =
+        RecognizedBoardResult.visualToBoardArray(visualPieces, isFlipped)
+
+    fun availableCastling(): CastlingRights =
+        FenPositionValidator.inferCastlingRights(currentBoardArray())
+}
 
 class ChessReviewViewModel(application: Application) : AndroidViewModel(application) {
 
     private val engine = StockfishEngine(application.applicationContext)
     private val soundPlayer = ChessSoundPlayer(application.applicationContext)
+    private val boardRecognizer: BoardRecognizer = TemplateBoardRecognizer()
     private val positionEvalCache = ConcurrentHashMap<String, PositionEvaluation>()
 
     private var activeLoadedGame: ParsedPgnGame? = null
@@ -220,6 +297,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         } else {
             refreshLiveAnalysisForCurrentPly()
         }
+        soundPlayer.play(ChessSoundEffect.GAME_START)
     }
 
     fun startNewFreeBoard() {
@@ -227,6 +305,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         activeLoadedGame = null
         val start = ChessPosition.initial()
         val cached = positionEvalCache[ChessPosition.INITIAL_FEN]
+        soundPlayer.play(ChessSoundEffect.GAME_START)
         _uiState.update {
             it.copy(
                 gameTitle = "Analysis Board",
@@ -261,6 +340,264 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
             )
         }
         refreshLiveAnalysisForCurrentPly()
+    }
+
+    fun loadCustomFenPosition(fen: String, isFlipped: Boolean) {
+        cancelBackgroundJobs()
+        activeLoadedGame = null
+        val pos = ChessPosition.fromFen(fen)
+        val canonicalFen = pos.toFen()
+        val cached = positionEvalCache[canonicalFen]
+        val status = pos.evaluateGameStatus()
+        soundPlayer.play(ChessSoundEffect.GAME_START)
+        _uiState.update {
+            it.copy(
+                gameTitle = "Analysis Board",
+                whitePlayer = "White",
+                blackPlayer = "Black",
+                whiteElo = null,
+                blackElo = null,
+                resultTag = "*",
+                initialFen = canonicalFen,
+                moves = emptyList(),
+                currentPly = 0,
+                currentPosition = pos,
+                capturedMaterial = computeCapturedMaterial(pos),
+                gameStatus = status,
+                openingInfo = null,
+                isBranchedVariation = false,
+                importWarnings = emptyList(),
+                liveEval = cached,
+                lastDisplayedCpWhite = cached?.scoreCpWhite ?: 20,
+                lastDisplayedMateWhite = cached?.mateWhite,
+                evaluationsByPly = emptyMap(),
+                evalWhiteCpTimeline = emptyMap(),
+                evalMateTimeline = emptyMap(),
+                reviewSummary = null,
+                isFullReviewRunning = false,
+                reviewProgressPly = 0,
+                reviewTotalPlies = 0,
+                isAutoPlaying = false,
+                isFlipped = isFlipped,
+                showReportScreen = false,
+                pendingPromotion = null,
+                statusBannerMessage = null,
+                boardScanSession = null,
+                isDecodingScanImage = false
+            )
+        }
+        refreshLiveAnalysisForCurrentPly()
+    }
+
+    fun startBoardScanFromUri(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDecodingScanImage = true,
+                    statusBannerMessage = null
+                )
+            }
+            val loaded = withContext(Dispatchers.IO) {
+                ImageBitmapLoader.loadScaledFromUri(getApplication(), uri)
+            }
+            if (loaded == null) {
+                _uiState.update {
+                    it.copy(
+                        isDecodingScanImage = false,
+                        statusBannerMessage = "Could not load selected image."
+                    )
+                }
+                return@launch
+            }
+
+            val detected = withContext(Dispatchers.Default) {
+                boardRecognizer.detectBoard(loaded.pixelImage)
+            }
+            val initialCrop = detected?.crop
+                ?: BoardCropRegion.centeredDefault(loaded.pixelImage.width, loaded.pixelImage.height)
+
+            _uiState.update {
+                it.copy(
+                    isDecodingScanImage = false,
+                    boardScanSession = BoardScanSession(
+                        step = BoardScanStep.CROPPING,
+                        sourceBitmap = loaded.bitmap.asImageBitmap(),
+                        pixelImage = loaded.pixelImage,
+                        cropRegion = initialCrop,
+                        autoDetectedRegion = detected?.crop,
+                        detectionConfidence = detected?.confidence ?: 0f
+                    )
+                )
+            }
+        }
+    }
+
+    fun updateScanCrop(crop: BoardCropRegion) {
+        _uiState.update { s ->
+            val session = s.boardScanSession ?: return@update s
+            val clamped = crop.clampedTo(session.pixelImage.width, session.pixelImage.height)
+            s.copy(boardScanSession = session.copy(cropRegion = clamped))
+        }
+    }
+
+    fun resetScanCropToAuto() {
+        _uiState.update { s ->
+            val session = s.boardScanSession ?: return@update s
+            val fallback = session.autoDetectedRegion
+                ?: BoardCropRegion.centeredDefault(session.pixelImage.width, session.pixelImage.height)
+            s.copy(boardScanSession = session.copy(cropRegion = fallback))
+        }
+    }
+
+    fun runBoardRecognition() {
+        val currentSession = _uiState.value.boardScanSession ?: return
+        if (currentSession.isRecognizing) return
+        viewModelScope.launch {
+            _uiState.update { s ->
+                val cur = s.boardScanSession ?: return@update s
+                s.copy(boardScanSession = cur.copy(isRecognizing = true))
+            }
+            val recognized = withContext(Dispatchers.Default) {
+                boardRecognizer.recognizeBoard(
+                    image = currentSession.pixelImage,
+                    cropRegion = currentSession.cropRegion,
+                    overrideFlipped = null
+                )
+            }
+            val board = recognized.toBoardArray(recognized.orientationFlipped)
+            val inferredCastling = FenPositionValidator.inferCastlingRights(board)
+            val validation = FenPositionValidator.validate(
+                board = board,
+                sideToMove = recognized.suggestedSideToMove,
+                castlingRights = inferredCastling
+            )
+            _uiState.update { s ->
+                val cur = s.boardScanSession ?: return@update s
+                s.copy(
+                    boardScanSession = cur.copy(
+                        step = BoardScanStep.VERIFYING,
+                        isRecognizing = false,
+                        meanPieceConfidence = recognized.meanConfidence,
+                        visualPieces = recognized.visualPieces,
+                        isFlipped = recognized.orientationFlipped,
+                        sideToMove = recognized.suggestedSideToMove,
+                        castlingRights = inferredCastling,
+                        highlightVisualIndices = recognized.highlightVisualIndices,
+                        validation = validation
+                    )
+                )
+            }
+        }
+    }
+
+    fun backToCropStep() {
+        _uiState.update { s ->
+            val session = s.boardScanSession ?: return@update s
+            s.copy(boardScanSession = session.copy(step = BoardScanStep.CROPPING, isRecognizing = false))
+        }
+    }
+
+    fun dismissBoardScan() {
+        _uiState.update { it.copy(boardScanSession = null, isDecodingScanImage = false) }
+    }
+
+    fun selectVerifyEditTool(tool: BoardEditTool) {
+        _uiState.update { s ->
+            val session = s.boardScanSession ?: return@update s
+            s.copy(boardScanSession = session.copy(selectedTool = tool))
+        }
+    }
+
+    fun onVerifySquareTapped(row: Int, col: Int) {
+        if (row !in 0..7 || col !in 0..7) return
+        _uiState.update { s ->
+            val session = s.boardScanSession ?: return@update s
+            val idx = row * 8 + col
+            val prevAvailable = FenPositionValidator.inferCastlingRights(session.currentBoardArray())
+            val updated = session.visualPieces.toMutableList()
+            updated[idx] = when (val tool = session.selectedTool) {
+                is BoardEditTool.ClearSquare -> null
+                is BoardEditTool.PlacePiece -> if (updated[idx] == tool.piece) null else tool.piece
+            }
+            val board = RecognizedBoardResult.visualToBoardArray(updated, session.isFlipped)
+            val newAvailable = FenPositionValidator.inferCastlingRights(board)
+            val nextCastling = FenPositionValidator.sanitizeCastlingRights(
+                board,
+                CastlingRights(
+                    whiteKingSide = session.castlingRights.whiteKingSide || (!prevAvailable.whiteKingSide && newAvailable.whiteKingSide),
+                    whiteQueenSide = session.castlingRights.whiteQueenSide || (!prevAvailable.whiteQueenSide && newAvailable.whiteQueenSide),
+                    blackKingSide = session.castlingRights.blackKingSide || (!prevAvailable.blackKingSide && newAvailable.blackKingSide),
+                    blackQueenSide = session.castlingRights.blackQueenSide || (!prevAvailable.blackQueenSide && newAvailable.blackQueenSide)
+                )
+            )
+            val validation = FenPositionValidator.validate(board, session.sideToMove, nextCastling)
+            s.copy(
+                boardScanSession = session.copy(
+                    visualPieces = updated,
+                    castlingRights = nextCastling,
+                    validation = validation
+                )
+            )
+        }
+    }
+
+    fun toggleVerifyOrientation() {
+        _uiState.update { s ->
+            val session = s.boardScanSession ?: return@update s
+            val nextFlipped = !session.isFlipped
+            val board = RecognizedBoardResult.visualToBoardArray(session.visualPieces, nextFlipped)
+            val nextCastling = FenPositionValidator.inferCastlingRights(board)
+            val validation = FenPositionValidator.validate(board, session.sideToMove, nextCastling)
+            s.copy(
+                boardScanSession = session.copy(
+                    isFlipped = nextFlipped,
+                    castlingRights = nextCastling,
+                    validation = validation
+                )
+            )
+        }
+    }
+
+    fun toggleVerifySideToMove() {
+        _uiState.update { s ->
+            val session = s.boardScanSession ?: return@update s
+            val nextSide = session.sideToMove.opposite()
+            val board = session.currentBoardArray()
+            val validation = FenPositionValidator.validate(board, nextSide, session.castlingRights)
+            s.copy(
+                boardScanSession = session.copy(
+                    sideToMove = nextSide,
+                    validation = validation
+                )
+            )
+        }
+    }
+
+    fun toggleVerifyCastlingFlag(flag: CastlingFlag) {
+        _uiState.update { s ->
+            val session = s.boardScanSession ?: return@update s
+            val board = session.currentBoardArray()
+            val toggled = when (flag) {
+                CastlingFlag.WHITE_KING_SIDE -> session.castlingRights.copy(whiteKingSide = !session.castlingRights.whiteKingSide)
+                CastlingFlag.WHITE_QUEEN_SIDE -> session.castlingRights.copy(whiteQueenSide = !session.castlingRights.whiteQueenSide)
+                CastlingFlag.BLACK_KING_SIDE -> session.castlingRights.copy(blackKingSide = !session.castlingRights.blackKingSide)
+                CastlingFlag.BLACK_QUEEN_SIDE -> session.castlingRights.copy(blackQueenSide = !session.castlingRights.blackQueenSide)
+            }
+            val sanitized = FenPositionValidator.sanitizeCastlingRights(board, toggled)
+            val validation = FenPositionValidator.validate(board, session.sideToMove, sanitized)
+            s.copy(
+                boardScanSession = session.copy(
+                    castlingRights = sanitized,
+                    validation = validation
+                )
+            )
+        }
+    }
+
+    fun confirmScannedBoardAnalysis() {
+        val session = _uiState.value.boardScanSession ?: return
+        val fen = session.validation.takeIf { it.isValid }?.fen ?: return
+        loadCustomFenPosition(fen = fen, isFlipped = session.isFlipped)
     }
 
     fun returnToMainlineGame() {
@@ -428,6 +765,13 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun setAnalysisDepth(depth: Int) {
+        val next = AnalysisSpeed.fromDepth(depth)
+        _uiState.update {
+            if (it.analysisSpeed == next) it else it.copy(analysisSpeed = next)
+        }
+    }
+
     fun togglePlayVsEngine() {
         _uiState.update { s ->
             val enabled = !s.playVsEngine
@@ -520,6 +864,10 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
 
     fun cancelPromotion() {
         _uiState.update { it.copy(pendingPromotion = null) }
+    }
+
+    fun playIllegalMoveSound() {
+        soundPlayer.play(ChessSoundEffect.ILLEGAL_MOVE)
     }
 
     private fun commitMove(move: ChessMove) {
@@ -788,6 +1136,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         val movesSnapshot = state.moves
         val initialFenSnapshot = state.initialFen
 
+        val backFillSpeed = state.analysisSpeed
         backfillJob = viewModelScope.launch {
             for (i in missingIndices) {
                 val cur = _uiState.value
@@ -799,22 +1148,22 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 val posAfter = ChessPosition.fromFen(node.fenAfter)
                 val isTerminalAfter = posAfter.legalMoves().isEmpty()
 
-                val evalBefore = positionEvalCache[node.fenBefore]?.takeIf { it.depth >= 12 && it.lines.isNotEmpty() }
+                val evalBefore = positionEvalCache[node.fenBefore]?.takeIf { it.depth >= backFillSpeed.depth && it.lines.isNotEmpty() }
                     ?: engine.analyzePositionOnce(
                         fen = node.fenBefore,
-                        targetDepth = 13,
-                        moveTimeMs = 240L,
+                        targetDepth = backFillSpeed.depth,
+                        moveTimeMs = backFillSpeed.moveTimeMs,
                         multiPv = 2
                     )?.also { positionEvalCache[node.fenBefore] = it }
 
                 val evalAfter = if (isTerminalAfter) {
                     PositionEvaluation(fen = node.fenAfter, depth = 99, isSearching = false)
                 } else {
-                    positionEvalCache[node.fenAfter]?.takeIf { it.depth >= 12 && it.lines.isNotEmpty() }
+                    positionEvalCache[node.fenAfter]?.takeIf { it.depth >= backFillSpeed.depth && it.lines.isNotEmpty() }
                         ?: engine.analyzePositionOnce(
                             fen = node.fenAfter,
-                            targetDepth = 13,
-                            moveTimeMs = 240L,
+                            targetDepth = backFillSpeed.depth,
+                            moveTimeMs = backFillSpeed.moveTimeMs,
                             multiPv = 2
                         )?.also { positionEvalCache[node.fenAfter] = it }
                 }
@@ -903,7 +1252,10 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
 
-        if (cached != null && cached.depth >= 15 && cached.lines.isNotEmpty() &&
+        val targetDepth = state.analysisSpeed.depth
+        val targetMoveTimeMs = maxOf(500L, state.analysisSpeed.moveTimeMs)
+
+        if (cached != null && cached.depth >= targetDepth && cached.lines.isNotEmpty() &&
             (state.currentPly == 0 || state.evaluationsByPly.containsKey(state.currentPly))
         ) {
             onFirstDepthAvailable?.invoke()
@@ -930,12 +1282,12 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                     movesAtLaunch.take(plyAtLaunch).map { it.san },
                     initialFenAtLaunch
                 )
-                evalBeforeForPly = positionEvalCache[node.fenBefore]?.takeIf { it.depth >= 12 && it.lines.isNotEmpty() }
+                evalBeforeForPly = positionEvalCache[node.fenBefore]?.takeIf { it.depth >= targetDepth && it.lines.isNotEmpty() }
                 if (evalBeforeForPly == null) {
                     evalBeforeForPly = engine.analyzePositionOnce(
                         fen = node.fenBefore,
-                        targetDepth = 13,
-                        moveTimeMs = 240L,
+                        targetDepth = targetDepth,
+                        moveTimeMs = targetMoveTimeMs,
                         multiPv = 2
                     )
                     if (evalBeforeForPly != null) {
@@ -947,8 +1299,8 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
             var triggeredCallback = false
             engine.analyzePositionStream(
                 fen = fen,
-                targetDepth = 15,
-                moveTimeMs = 600L,
+                targetDepth = targetDepth,
+                moveTimeMs = targetMoveTimeMs,
                 multiPv = 2,
                 minStreamDepth = minStream
             ).collect { eval ->
@@ -1027,7 +1379,8 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         statusAfter: GameStatus
     ): ChessSoundEffect {
         return when {
-            statusAfter != GameStatus.IN_PROGRESS -> ChessSoundEffect.GAME_END
+            statusAfter == GameStatus.CHECKMATE -> ChessSoundEffect.GAME_END_WIN
+            statusAfter != GameStatus.IN_PROGRESS -> ChessSoundEffect.GAME_END_DRAW
             posAfter.isInCheck(posAfter.sideToMove) -> ChessSoundEffect.CHECK
             move.promotion != null -> ChessSoundEffect.PROMOTE
             move.isCastling -> ChessSoundEffect.CASTLE

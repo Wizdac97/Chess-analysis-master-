@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Knight base + concentric halo cutout around (64,37) so Brilliant badge sits cleanly with transparent gap & eye cutout -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="
+            M29.5,81 h41 l-1.1,-5.0 h-38.8 z
+            M31.2,72.4 h37.6 c1.2,-7.6 1.2,-15.8 -0.5,-23.6 a12.6,12.6 0,0 1,-12.5,-21.4 c-1.5,-0.9 -3.2,-1.6 -5.0,-2.0 l-2.6,-6.0 l-5.2,6.6 c-5.5,2.1 -11.2,7.4 -14.4,13.2 c-1.6,2.8 -0.8,6.4 2.2,7.4 l7.0,0.4 l8.8,-4.8 c-3.2,7.4 -12.0,12.4 -14.5,25.4 z
+            M37.2,40.4 a2.1,1.7 -20 1 0 3.9,-1.2 a2.1,1.7 -20 1 0 -3.9,1.2 z" />
+
+    <!-- Monochrome Brilliant (!!) Medallion with evenOdd cutout exclamation marks -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="
+            M64,37 m-10.5,0 a10.5,10.5 0,1 1,21 0 a10.5,10.5 0,1 1,-21 0
+            M60.2,30.5 h2.9 l-0.8,8.5 h-2.3 z
+            M59.8,41.6 a1.4,1.4 0,1 1,2.8 0 a1.4,1.4 0,1 1,-2.8 0 z
+            M65.3,30.5 h2.9 l-0.8,8.5 h-2.3 z
+            M64.9,41.6 a1.4,1.4 0,1 1,2.8 0 a1.4,1.4 0,1 1,-2.8 0 z" />
+</vector>

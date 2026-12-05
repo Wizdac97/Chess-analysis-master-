@@ -6,97 +6,95 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Ground contact shadow under knight pedestal -->
+    <!-- Ground contact shadow safely inside 66dp zone -->
     <path
-        android:fillAlpha="0.40"
-        android:fillColor="#080A09"
-        android:pathData="M24,84.5c0,-2.6 12,-4.5 26.5,-4.5s26.5,1.9 26.5,4.5s-12,4.5 -26.5,4.5s-26.5,-1.9 -26.5,-4.5z" />
+        android:fillAlpha="0.34"
+        android:fillColor="#16210E"
+        android:pathData="M29,82.5a22,2.8 0,1 0,44 0a22,2.8 0,1 0,-44 0z" />
 
-    <!-- Offset knight drop shadow for crisp depth -->
+    <!-- Subtle drop shadow silhouette -->
     <path
-        android:fillAlpha="0.28"
-        android:fillColor="#080A09"
-        android:pathData="M31.5,84h41v-6.5l-4,-3c3,-10 5.5,-21 2.5,-30c-3,-9 -11,-15.5 -20,-16.5l-2,-7.5l-7.5,6.5c-5,2 -11,8 -15.5,14.5l-2.5,5.5c-0.8,1.8 0.3,4 2.2,4.6l5.8,1.5c2.2,0.5 5,-0.5 7.5,-2l5.5,-3.3c-1.5,5 -5.5,9 -9.5,13c-3.5,3.5 -6,7.5 -5.5,14.2l-3.5,3.5z" />
+        android:fillAlpha="0.24"
+        android:fillColor="#16210E"
+        android:pathData="M31.5,82.5h40l-1.5,-7c3,-9.5 4.6,-23.8 -1,-35.2c-3.3,-6.8 -9.6,-11.4 -17.6,-12.5l-2.8,-5.8l-5.0,6.0c-5.5,2.0 -11.8,7.8 -15.4,14.2c-1.7,3.0 -1.1,6.8 1.9,8.0l7.4,0.6l8.2,-4.6c-3.3,7.8 -12.8,13.2 -14.7,23.6z" />
 
-    <!-- Sculpted Staunton Knight body with warm ivory gradient -->
+    <!-- Stylized Neo Knight shifted slightly left-down so the Brilliant (!!) badge sits cleanly on its crest within safe radius -->
     <path
-        android:pathData="M29,82.5h41.5v-6.2c0,-1 -0.6,-1.8 -1.5,-2.3l-2.7,-1.5c3.2,-9.5 5.6,-20.5 2.5,-30.2c-2.8,-9.2 -10.5,-15.8 -19.5,-17l-2.3,-7.8c-0.3,-1 -1.5,-1.3 -2.3,-0.6l-6,6.4c-2.5,0.6 -5.2,2.2 -7.7,4.5l-7.8,10c-1.2,1.6 -1.5,3.6 -0.7,5.4c0.7,1.6 2.2,2.6 4,2.8l5.8,0.6c2.6,0.2 5.4,-1 8.5,-3.2l3.8,-2.8c-1.5,5.5 -6.2,9.8 -10.4,14c-3.7,3.7 -5.9,8.2 -5.5,14.6l-2.8,2.2c-0.8,0.6 -1.2,1.5 -1.2,2.5v5.6z"
-        android:strokeColor="#1B1917"
+        android:pathData="M29.5,81h41l-1.6,-7.2c3.0,-16.2 -2.4,-31.0 -10.2,-37.6c-2.5,-2.1 -5.2,-3.6 -8.4,-4.4l-2.6,-6.4l-5.2,6.6c-5.5,2.1 -11.2,7.4 -14.4,13.2c-1.6,2.8 -0.8,6.4 2.2,7.4l7.0,0.4l8.8,-4.8c-3.4,7.8 -12.8,13.0 -14.8,23.2l-1.8,9.6z"
+        android:strokeColor="#22201D"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="2.1">
+        android:strokeWidth="2.3">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:endX="66"
-                android:endY="82"
-                android:startX="32"
-                android:startY="20"
+                android:endX="68"
+                android:endY="81"
+                android:startX="31"
+                android:startY="24"
                 android:type="linear">
-                <item android:color="#FFFDF8" android:offset="0.0" />
-                <item android:color="#EFECE2" android:offset="0.55" />
-                <item android:color="#CFC9BA" android:offset="1.0" />
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#F4F2EA" android:offset="0.58" />
+                <item android:color="#DDD9CB" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Sculpted mane ridges along the right crest -->
+    <!-- Two-tone right crest & neck plane shading -->
+    <path
+        android:fillAlpha="0.35"
+        android:fillColor="#9C9686"
+        android:pathData="M49.5,33.5c7.2,2.4 14.4,9.8 16.6,22.8c1.1,6.4 0.4,12.8 -0.8,17.2h-8.0c2.2,-11.0 1.6,-24.2 -7.8,-40z" />
+
+    <!-- Sculpted mane accent contour -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M53.5,28.5c3.5,1.5 6.5,4.2 8.2,7.2M57.5,38c2.6,2.2 4.4,5.4 5,8.8M59.2,49c1.2,3.4 1.3,7.2 0.3,10.8"
-        android:strokeColor="#9C9587"
+        android:pathData="M55,37.8c5.2,5.2 8.0,13.8 7.8,25.2"
+        android:strokeColor="#4A463F"
         android:strokeLineCap="round"
-        android:strokeWidth="1.6" />
+        android:strokeWidth="1.7" />
 
-    <!-- Subtle inner jaw contour & muzzle shading -->
+    <!-- Crisp almond eye & subtle nostril dot -->
     <path
-        android:fillColor="#00000000"
-        android:pathData="M34.5,47c3.6,-1.6 7,-3.8 10,-6.6"
-        android:strokeColor="#2A2724"
-        android:strokeLineCap="round"
-        android:strokeWidth="1.4" />
-
-    <!-- Knight expressive eye and nostril -->
-    <path
-        android:fillColor="#1F1D1A"
-        android:pathData="M36.5,35.6a2.1,1.6 -22,1 0,3.8 -1.5a2.1,1.6 -22,1 0,-3.8 1.5z" />
+        android:fillColor="#262522"
+        android:pathData="M37.2,40.4a2.1,1.7 -20,1 0,3.9 -1.2a2.1,1.7 -20,1 0,-3.9 1.2z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M37.9,34.7a0.65,0.65 0,1 0,1.3 0a0.65,0.65 0,1 0,-1.3 0z" />
+        android:pathData="M38.7,39.4a0.6,0.6 0,1 0,1.2 0a0.6,0.6 0,1 0,-1.2 0z" />
     <path
-        android:fillColor="#3A3631"
-        android:pathData="M27.3,42.3a1.3,0.9 -25,1 0,2.3 -0.9a1.3,0.9 -25,1 0,-2.3 0.9z" />
+        android:fillColor="#4A463F"
+        android:pathData="M29.4,46.8a1.2,0.95 -20,1 0,2.3 -0.75a1.2,0.95 -20,1 0,-2.3 0.75z" />
 
-    <!-- Pedestal collar and double base rim detail -->
+    <!-- Plinth base & bevel collar band -->
     <path
-        android:fillColor="#D9D3C5"
-        android:pathData="M29,76.3h41.5v6.2H29z"
-        android:strokeColor="#1B1917"
+        android:fillColor="#D4CFC1"
+        android:pathData="M31.2,73.8h37.6l1.7,7.2h-41z"
+        android:strokeColor="#22201D"
         android:strokeLineJoin="round"
-        android:strokeWidth="1.8" />
+        android:strokeWidth="2.1" />
     <path
         android:fillColor="#00000000"
-        android:pathData="M32.2,72.2h35"
-        android:strokeColor="#262320"
+        android:pathData="M33.4,70.0h33.2"
+        android:strokeColor="#45413B"
         android:strokeLineCap="round"
         android:strokeWidth="1.5" />
 
-    <!-- Brilliant (!!) Cyan Badge Drop Shadow -->
+    <!-- Brilliant (!!) Cyan Medallion Drop Shadow sitting on Knight's upper-right flank (dist + r = 31.1dp < 33dp safe circle) -->
     <path
-        android:fillAlpha="0.45"
-        android:fillColor="#071211"
-        android:pathData="M73.5,33m-14.5,0a14.5,14.5 0,1 1,29 0a14.5,14.5 0,1 1,-29 0" />
+        android:fillAlpha="0.40"
+        android:fillColor="#111C16"
+        android:pathData="M64.5,38.6m-11.2,0a11.2,11.2 0,1 1,22.4 0a11.2,11.2 0,1 1,-22.4 0" />
 
-    <!-- Brilliant (!!) Cyan Badge Halo & Gradient Medallion -->
+    <!-- Brilliant (!!) Cyan Medallion (#31E4DC -> #1BACA6 -> #12807B) -->
     <path
-        android:pathData="M73,31m-13.5,0a13.5,13.5 0,1 1,27 0a13.5,13.5 0,1 1,-27 0"
-        android:strokeColor="#112220"
-        android:strokeWidth="2.0">
+        android:pathData="M64,37m-10.5,0a10.5,10.5 0,1 1,21 0a10.5,10.5 0,1 1,-21 0"
+        android:strokeColor="#19241D"
+        android:strokeWidth="1.8">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:endX="84"
-                android:endY="42"
-                android:startX="62"
-                android:startY="20"
+                android:endX="72.5"
+                android:endY="45.5"
+                android:startX="55.5"
+                android:startY="28.5"
                 android:type="linear">
                 <item android:color="#31E4DC" android:offset="0.0" />
                 <item android:color="#1BACA6" android:offset="0.55" />
@@ -105,17 +103,17 @@
         </aapt:attr>
     </path>
 
-    <!-- Specular top inner ring on badge -->
+    <!-- Specular top inner arc on Brilliant badge -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M63.5,24.5a11.5,11.5 0,0 1,15.8 -1.8"
+        android:pathData="M56.5,31.8a9.0,9.0 0,0 1,12.4 -1.4"
         android:strokeAlpha="0.55"
         android:strokeColor="#FFFFFF"
         android:strokeLineCap="round"
-        android:strokeWidth="1.3" />
+        android:strokeWidth="1.15" />
 
-    <!-- Crisp "!!" glyph inside Brilliant Badge (slightly italicized like Chess.com) -->
+    <!-- Bold slightly italicized "!!" glyph inside Brilliant Badge -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M69.2,22.4h3.1l-0.9,10.5h-2.5zM68.6,35.2a1.65,1.65 0,1 1,3.3 0a1.65,1.65 0,1 1,-3.3 0zM75.1,22.4h3.1l-0.9,10.5h-2.5zM74.5,35.2a1.65,1.65 0,1 1,3.3 0a1.65,1.65 0,1 1,-3.3 0z" />
+        android:pathData="M60.2,30.5h2.9l-0.8,8.5h-2.3zM59.8,41.6a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0zM65.3,30.5h2.9l-0.8,8.5h-2.3zM64.9,41.6a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0z" />
 </vector>
