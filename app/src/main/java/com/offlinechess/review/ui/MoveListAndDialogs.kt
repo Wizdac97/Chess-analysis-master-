@@ -60,6 +60,11 @@ import com.offlinechess.review.pgn.ParsedPgnGame
 import com.offlinechess.review.pgn.PgnMoveNode
 import com.offlinechess.review.pgn.SampleGames
 import com.offlinechess.review.pgn.SamplePgnEntry
+import com.offlinechess.review.pgn.SavedGameEntry
+import com.offlinechess.review.pgn.SavedGameSource
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -239,11 +244,16 @@ fun GamesMenuDialog(
     onDismiss: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenImageScan: () -> Unit,
+    onOpenSavedGames: () -> Unit,
+    onSaveCurrentGame: () -> Unit,
     onOpenSamples: () -> Unit,
     onNewBoard: () -> Unit,
     onJumpToStart: () -> Unit,
     onJumpToEnd: () -> Unit,
-    hasMoves: Boolean
+    hasMoves: Boolean,
+    savedGamesCount: Int,
+    canSaveCurrent: Boolean,
+    isCurrentSaved: Boolean
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -278,6 +288,68 @@ fun GamesMenuDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Import Image / Scan Board", color = ChessDesignTokens.AccentGreenHighlight, fontWeight = FontWeight.Bold)
+                }
+                TactileBevelButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenSavedGames()
+                    },
+                    isPrimary = false,
+                    height = 42.dp,
+                    bevelDepth = 2.dp,
+                    borderStroke = BorderStroke(
+                        1.dp,
+                        if (savedGamesCount > 0) ChessDesignTokens.AccentGreen.copy(alpha = 0.6f)
+                        else ChessDesignTokens.BorderSubtle
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Saved Games",
+                            color = ChessDesignTokens.TextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Surface(
+                            color = if (savedGamesCount > 0) ChessDesignTokens.AccentGreen.copy(alpha = 0.22f)
+                            else ChessDesignTokens.SurfaceHover,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = savedGamesCount.toString(),
+                                color = if (savedGamesCount > 0) ChessDesignTokens.AccentGreenHighlight
+                                else ChessDesignTokens.TextMuted,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                style = ChessDesignTokens.TabularStyle,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                if (canSaveCurrent) {
+                    TactileBevelButton(
+                        onClick = {
+                            onDismiss()
+                            onSaveCurrentGame()
+                        },
+                        isPrimary = false,
+                        height = 40.dp,
+                        bevelDepth = 2.dp,
+                        borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (isCurrentSaved) "Saved ✓ (Update or Copy)" else "Save Current Game / Board",
+                            color = if (isCurrentSaved) ChessDesignTokens.AccentGreenHighlight
+                            else ChessDesignTokens.SecondaryButtonText,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp
+                        )
+                    }
                 }
                 TactileBevelButton(
                     onClick = {
@@ -349,11 +421,13 @@ fun GamesMenuDialog(
 @Composable
 fun ImportPgnDialog(
     onDismiss: () -> Unit,
-    onImportText: (String) -> Unit,
+    onImportText: (text: String, saveToLibrary: Boolean, customTitle: String) -> Unit,
     onPasteFromClipboard: () -> String?,
     onPickPgnFile: () -> Unit
 ) {
     var text by remember { mutableStateOf("") }
+    var saveToLibrary by remember { mutableStateOf(false) }
+    var customTitle by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -364,7 +438,10 @@ fun ImportPgnDialog(
             Text("Import PGN Game", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
                 Text(
                     text = "Paste a PGN from Chess.com, Lichess, or open a local .pgn file. You can also share games directly to Brilliant Analyser.",
                     color = ChessDesignTokens.TextSecondary,
@@ -418,19 +495,25 @@ fun ImportPgnDialog(
                     shape = ChessDesignTokens.ButtonShape,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(170.dp),
+                        .height(150.dp),
                     textStyle = androidx.compose.ui.text.TextStyle(
                         color = ChessDesignTokens.TextPrimary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp
                     )
                 )
+                SaveToLibraryToggleRow(
+                    checked = saveToLibrary,
+                    onToggle = { saveToLibrary = !saveToLibrary },
+                    customTitle = customTitle,
+                    onTitleChange = { customTitle = it }
+                )
             }
         },
         confirmButton = {
             TactileBevelButton(
                 onClick = {
-                    onImportText(text)
+                    onImportText(text, saveToLibrary, customTitle)
                     onDismiss()
                 },
                 enabled = text.isNotBlank(),
@@ -583,7 +666,10 @@ fun EngineInfoDialog(
     onToggleSound: () -> Unit,
     onTogglePlayVsSf: () -> Unit,
     onReAnalyze: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    pieceSet: PieceSet = PieceSet.DEFAULT,
+    soundPack: SoundPack = SoundPack.DEFAULT,
+    onOpenAppearanceStudio: (() -> Unit)? = null
 ) {
     val haptics = rememberChessHaptics()
     var sliderDepth by remember(analysisSpeed.depth) {
@@ -723,15 +809,69 @@ fun EngineInfoDialog(
                         }
                     }
                 }
-                TactileBevelButton(
-                    onClick = onCycleTheme,
-                    isPrimary = false,
-                    height = 40.dp,
-                    bevelDepth = 2.dp,
-                    borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
-                    modifier = Modifier.fillMaxWidth()
+                // Luxury Board & Style Studio launcher card
+                Surface(
+                    color = ChessDesignTokens.SurfaceRecessed,
+                    shape = ChessDesignTokens.ButtonShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, ChessDesignTokens.BorderGold, ChessDesignTokens.ButtonShape)
+                        .clip(ChessDesignTokens.ButtonShape)
+                        .clickable {
+                            haptics.tap()
+                            if (onOpenAppearanceStudio != null) {
+                                onOpenAppearanceStudio()
+                            } else {
+                                onCycleTheme()
+                            }
+                        }
                 ) {
-                    Text("Board Theme: ${boardTheme.displayName}", color = ChessDesignTokens.SecondaryButtonText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)
+                    ) {
+                        // Mini 2x2 board swatch preview
+                        Canvas(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(
+                                    1.dp,
+                                    if (boardTheme.hasFrame) Color(boardTheme.frameInlayArgb).copy(alpha = 0.7f) else ChessDesignTokens.BorderSubtle,
+                                    RoundedCornerShape(6.dp)
+                                )
+                        ) {
+                            val half = size.width / 2f
+                            val l = Color(boardTheme.lightSquareArgb)
+                            val d = Color(boardTheme.darkSquareArgb)
+                            drawRect(l, Offset(0f, 0f), androidx.compose.ui.geometry.Size(half, half))
+                            drawRect(d, Offset(half, 0f), androidx.compose.ui.geometry.Size(half, half))
+                            drawRect(d, Offset(0f, half), androidx.compose.ui.geometry.Size(half, half))
+                            drawRect(l, Offset(half, half), androidx.compose.ui.geometry.Size(half, half))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Board & Style Studio",
+                                color = ChessDesignTokens.AccentGoldHighlight,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = "${boardTheme.displayName} • ${pieceSet.displayName} • ${soundPack.displayName}",
+                                color = ChessDesignTokens.TextSecondary,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = "Edit ›",
+                            color = ChessDesignTokens.AccentGold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TactileBevelButton(
@@ -793,6 +933,548 @@ fun EngineInfoDialog(
             }
         }
     )
+}
+
+private enum class SavedGamesFilter(val label: String) {
+    ALL("All"),
+    PGN("PGN"),
+    SCANS("Board Scans")
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SaveToLibraryToggleRow(
+    checked: Boolean,
+    onToggle: () -> Unit,
+    customTitle: String,
+    onTitleChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = rememberChessHaptics()
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Surface(
+            color = if (checked) ChessDesignTokens.AccentGreen.copy(alpha = 0.14f)
+            else ChessDesignTokens.SurfaceRecessed,
+            shape = ChessDesignTokens.ButtonShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    width = 1.dp,
+                    color = if (checked) ChessDesignTokens.AccentGreen else ChessDesignTokens.BorderSubtle,
+                    shape = ChessDesignTokens.ButtonShape
+                )
+                .clickable {
+                    haptics.tap()
+                    onToggle()
+                }
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (checked) ChessDesignTokens.AccentGreen else Color.Transparent
+                        )
+                        .border(
+                            width = 1.5.dp,
+                            color = if (checked) ChessDesignTokens.AccentGreenHighlight else ChessDesignTokens.TextSecondary,
+                            shape = RoundedCornerShape(4.dp)
+                        )
+                ) {
+                    if (checked) {
+                        Canvas(modifier = Modifier.size(11.dp)) {
+                            val p = Path().apply {
+                                moveTo(size.width * 0.14f, size.height * 0.54f)
+                                lineTo(size.width * 0.42f, size.height * 0.82f)
+                                lineTo(size.width * 0.88f, size.height * 0.22f)
+                            }
+                            drawPath(
+                                path = p,
+                                color = Color.White,
+                                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "Save to Saved Games",
+                    color = if (checked) ChessDesignTokens.TextPrimary else ChessDesignTokens.SecondaryButtonText,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.5.sp
+                )
+            }
+        }
+        if (checked) {
+            OutlinedTextField(
+                value = customTitle,
+                onValueChange = onTitleChange,
+                singleLine = true,
+                colors = TextFieldDefaults.outlinedTextFieldColors(
+                    focusedBorderColor = ChessDesignTokens.AccentGreen,
+                    unfocusedBorderColor = ChessDesignTokens.BorderSubtle,
+                    cursorColor = ChessDesignTokens.AccentGreenHighlight,
+                    containerColor = ChessDesignTokens.SurfaceRecessed
+                ),
+                placeholder = {
+                    Text(
+                        text = "Optional game title",
+                        fontSize = 12.sp,
+                        color = ChessDesignTokens.TextMuted
+                    )
+                },
+                shape = ChessDesignTokens.ButtonShape,
+                modifier = Modifier.fillMaxWidth(),
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    color = ChessDesignTokens.TextPrimary,
+                    fontSize = 13.sp
+                )
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SaveGameDialog(
+    initialTitle: String,
+    source: SavedGameSource,
+    isExistingSaved: Boolean,
+    onSave: (title: String, overwriteExisting: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var title by remember(initialTitle) { mutableStateOf(initialTitle) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ChessDesignTokens.SurfaceElevated,
+        titleContentColor = ChessDesignTokens.TextPrimary,
+        shape = ChessDesignTokens.CardShape,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SavedSourceBadge(source = source)
+                Text(
+                    text = if (isExistingSaved) "Update Saved Game" else "Save to Saved Games",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Give this game or scanned board a memorable name for offline access later.",
+                    color = ChessDesignTokens.TextSecondary,
+                    fontSize = 12.sp
+                )
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    singleLine = true,
+                    colors = TextFieldDefaults.outlinedTextFieldColors(
+                        focusedBorderColor = ChessDesignTokens.AccentGreen,
+                        unfocusedBorderColor = ChessDesignTokens.BorderSubtle,
+                        cursorColor = ChessDesignTokens.AccentGreenHighlight,
+                        containerColor = ChessDesignTokens.SurfaceRecessed
+                    ),
+                    placeholder = {
+                        Text(
+                            text = "Game or position title",
+                            fontSize = 12.sp,
+                            color = ChessDesignTokens.TextMuted
+                        )
+                    },
+                    shape = ChessDesignTokens.ButtonShape,
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = ChessDesignTokens.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (isExistingSaved) {
+                    TactileBevelButton(
+                        onClick = {
+                            onSave(title, false)
+                            onDismiss()
+                        },
+                        isPrimary = false,
+                        height = 40.dp,
+                        bevelDepth = 2.dp,
+                        borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        modifier = Modifier.width(102.dp)
+                    ) {
+                        Text("Save Copy", color = ChessDesignTokens.SecondaryButtonText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+                TactileBevelButton(
+                    onClick = {
+                        onSave(title, isExistingSaved)
+                        onDismiss()
+                    },
+                    isPrimary = true,
+                    height = 40.dp,
+                    bevelDepth = 2.dp,
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    modifier = Modifier.width(100.dp)
+                ) {
+                    Text(
+                        text = if (isExistingSaved) "Update" else "Save",
+                        color = ChessDesignTokens.TextWhite,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = ChessDesignTokens.TextSecondary)
+            }
+        }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SavedGamesDialog(
+    savedGames: List<SavedGameEntry>,
+    activeSavedGameId: String?,
+    onSelectGame: (SavedGameEntry) -> Unit,
+    onRenameGame: (id: String, newTitle: String) -> Unit,
+    onDeleteGame: (id: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val haptics = rememberChessHaptics()
+    var filter by remember { mutableStateOf(SavedGamesFilter.ALL) }
+    var renamingEntry by remember { mutableStateOf<SavedGameEntry?>(null) }
+    var deletingEntry by remember { mutableStateOf<SavedGameEntry?>(null) }
+    val dateFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
+
+    val filteredGames = remember(savedGames, filter) {
+        when (filter) {
+            SavedGamesFilter.ALL -> savedGames
+            SavedGamesFilter.PGN -> savedGames.filter { it.source == SavedGameSource.PGN_IMPORT }
+            SavedGamesFilter.SCANS -> savedGames.filter { it.source == SavedGameSource.BOARD_SCAN }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ChessDesignTokens.SurfaceElevated,
+        titleContentColor = ChessDesignTokens.TextPrimary,
+        shape = ChessDesignTokens.CardShape,
+        title = {
+            Text("Saved Games (${savedGames.size})", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (savedGames.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        SavedGamesFilter.values().forEach { tab ->
+                            val selected = filter == tab
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (selected) ChessDesignTokens.AccentGreen.copy(alpha = 0.22f)
+                                        else ChessDesignTokens.SurfaceRecessed
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (selected) ChessDesignTokens.AccentGreen else ChessDesignTokens.BorderSubtle,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        haptics.tap()
+                                        filter = tab
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    color = if (selected) ChessDesignTokens.AccentGreenHighlight
+                                    else ChessDesignTokens.TextSecondary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (filteredGames.isEmpty()) {
+                    Surface(
+                        color = ChessDesignTokens.SurfaceRecessed,
+                        shape = ChessDesignTokens.ButtonShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.ButtonShape)
+                    ) {
+                        Text(
+                            text = if (savedGames.isEmpty()) {
+                                "No saved games yet. Upload a PGN or scan a chessboard and tap the bookmark icon or toggle \"Save to Saved Games\" to keep it here offline."
+                            } else {
+                                "No saved entries match this filter."
+                            },
+                            color = ChessDesignTokens.TextSecondary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.heightIn(max = 330.dp)
+                    ) {
+                        items(filteredGames, key = { it.id }) { entry ->
+                            val isActive = entry.id == activeSavedGameId
+                            val dateText = remember(entry.savedAtEpochMs) {
+                                dateFormatter.format(Date(entry.savedAtEpochMs))
+                            }
+                            Surface(
+                                color = ChessDesignTokens.SurfaceRecessed,
+                                shape = ChessDesignTokens.ButtonShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(
+                                        width = if (isActive) 1.5.dp else 1.dp,
+                                        color = if (isActive) ChessDesignTokens.AccentGreen else ChessDesignTokens.BorderSubtle,
+                                        shape = ChessDesignTokens.ButtonShape
+                                    )
+                                    .clickable {
+                                        haptics.tap()
+                                        onSelectGame(entry)
+                                        onDismiss()
+                                    }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(10.dp)
+                                ) {
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            SavedSourceBadge(source = entry.source)
+                                            Text(
+                                                text = entry.title,
+                                                color = ChessDesignTokens.TextPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                        }
+                                        if (entry.subtitle.isNotBlank()) {
+                                            Text(
+                                                text = entry.subtitle,
+                                                color = ChessDesignTokens.TextSecondary,
+                                                fontSize = 11.5.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Text(
+                                            text = if (entry.isFlipped) "$dateText • Black at bottom" else dateText,
+                                            color = ChessDesignTokens.TextMuted,
+                                            fontSize = 10.5.sp,
+                                            style = ChessDesignTokens.TabularStyle
+                                        )
+                                    }
+
+                                    TactilePressBox(
+                                        onClick = { renamingEntry = entry },
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Canvas(modifier = Modifier.size(14.dp)) {
+                                            val w = size.width
+                                            val h = size.height
+                                            val c = ChessDesignTokens.TextSecondary
+                                            val sw = size.minDimension * 0.13f
+                                            drawLine(c, Offset(w * 0.20f, h * 0.80f), Offset(w * 0.76f, h * 0.24f), sw, StrokeCap.Round)
+                                            drawLine(c, Offset(w * 0.64f, h * 0.14f), Offset(w * 0.86f, h * 0.36f), sw, StrokeCap.Round)
+                                            drawLine(c, Offset(w * 0.15f, h * 0.85f), Offset(w * 0.42f, h * 0.85f), sw, StrokeCap.Round)
+                                        }
+                                    }
+
+                                    TactilePressBox(
+                                        onClick = { deletingEntry = entry },
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Canvas(modifier = Modifier.size(14.dp)) {
+                                            val w = size.width
+                                            val h = size.height
+                                            val c = ChessDesignTokens.TextMuted
+                                            val sw = size.minDimension * 0.13f
+                                            drawLine(c, Offset(w * 0.18f, h * 0.24f), Offset(w * 0.82f, h * 0.24f), sw, StrokeCap.Round)
+                                            drawLine(c, Offset(w * 0.36f, h * 0.12f), Offset(w * 0.64f, h * 0.12f), sw, StrokeCap.Round)
+                                            val box = Path().apply {
+                                                moveTo(w * 0.25f, h * 0.28f)
+                                                lineTo(w * 0.31f, h * 0.86f)
+                                                lineTo(w * 0.69f, h * 0.86f)
+                                                lineTo(w * 0.75f, h * 0.28f)
+                                            }
+                                            drawPath(box, color = c, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = ChessDesignTokens.AccentGreenHighlight, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+
+    val toRename = renamingEntry
+    if (toRename != null) {
+        var newTitle by remember(toRename.id) { mutableStateOf(toRename.title) }
+        AlertDialog(
+            onDismissRequest = { renamingEntry = null },
+            containerColor = ChessDesignTokens.SurfaceElevated,
+            titleContentColor = ChessDesignTokens.TextPrimary,
+            shape = ChessDesignTokens.CardShape,
+            title = {
+                Text("Rename Saved Game", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            },
+            text = {
+                OutlinedTextField(
+                    value = newTitle,
+                    onValueChange = { newTitle = it },
+                    singleLine = true,
+                    colors = TextFieldDefaults.outlinedTextFieldColors(
+                        focusedBorderColor = ChessDesignTokens.AccentGreen,
+                        unfocusedBorderColor = ChessDesignTokens.BorderSubtle,
+                        cursorColor = ChessDesignTokens.AccentGreenHighlight,
+                        containerColor = ChessDesignTokens.SurfaceRecessed
+                    ),
+                    shape = ChessDesignTokens.ButtonShape,
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = ChessDesignTokens.TextPrimary,
+                        fontSize = 14.sp
+                    )
+                )
+            },
+            confirmButton = {
+                TactileBevelButton(
+                    onClick = {
+                        onRenameGame(toRename.id, newTitle)
+                        renamingEntry = null
+                    },
+                    enabled = newTitle.isNotBlank(),
+                    isPrimary = true,
+                    height = 38.dp,
+                    bevelDepth = 2.dp,
+                    modifier = Modifier.width(90.dp)
+                ) {
+                    Text("Save", color = ChessDesignTokens.TextWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingEntry = null }) {
+                    Text("Cancel", color = ChessDesignTokens.TextSecondary)
+                }
+            }
+        )
+    }
+
+    val toDelete = deletingEntry
+    if (toDelete != null) {
+        AlertDialog(
+            onDismissRequest = { deletingEntry = null },
+            containerColor = ChessDesignTokens.SurfaceElevated,
+            titleContentColor = ChessDesignTokens.TextPrimary,
+            shape = ChessDesignTokens.CardShape,
+            title = {
+                Text("Remove Saved Game?", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            },
+            text = {
+                Text(
+                    text = "Remove \"${toDelete.title}\" from Saved Games?",
+                    color = ChessDesignTokens.TextSecondary,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TactileBevelButton(
+                    onClick = {
+                        onDeleteGame(toDelete.id)
+                        deletingEntry = null
+                    },
+                    isPrimary = false,
+                    height = 38.dp,
+                    bevelDepth = 2.dp,
+                    borderStroke = BorderStroke(1.dp, ChessDesignTokens.StatusEndRed),
+                    modifier = Modifier.width(96.dp)
+                ) {
+                    Text("Delete", color = Color(0xFFFFB4B2), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingEntry = null }) {
+                    Text("Cancel", color = ChessDesignTokens.TextSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SavedSourceBadge(source: SavedGameSource) {
+    val (bgColor, fgColor) = when (source) {
+        SavedGameSource.PGN_IMPORT -> ChessDesignTokens.AccentGreen.copy(alpha = 0.22f) to ChessDesignTokens.AccentGreenHighlight
+        SavedGameSource.BOARD_SCAN -> Color(0xFFE5A93C).copy(alpha = 0.20f) to Color(0xFFF3C669)
+        SavedGameSource.ANALYSIS -> ChessDesignTokens.SurfaceHover to ChessDesignTokens.TextSecondary
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(bgColor)
+            .padding(horizontal = 5.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = source.badgeLabel,
+            color = fgColor,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 9.5.sp
+        )
+    }
 }
 
 private fun formatFigurineSan(san: String): String {

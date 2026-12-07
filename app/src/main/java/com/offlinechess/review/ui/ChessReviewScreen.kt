@@ -68,8 +68,11 @@ fun ChessReviewScreen(
 
     var showGamesMenuDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
+    var showSavedGamesDialog by remember { mutableStateOf(false) }
+    var showSaveGameDialog by remember { mutableStateOf(false) }
     var showSamplesDialog by remember { mutableStateOf(false) }
     var showEngineDialog by remember { mutableStateOf(false) }
+    var showAppearanceStudioDialog by remember { mutableStateOf(false) }
 
     val scanSession = state.boardScanSession
     if (scanSession != null) {
@@ -92,7 +95,12 @@ fun ChessReviewScreen(
             onToggleOrientation = { viewModel.toggleVerifyOrientation() },
             onToggleSideToMove = { viewModel.toggleVerifySideToMove() },
             onToggleCastling = { viewModel.toggleVerifyCastlingFlag(it) },
-            onAnalyzePosition = { viewModel.confirmScannedBoardAnalysis() }
+            onAnalyzePosition = { saveToLibrary, customTitle ->
+                viewModel.confirmScannedBoardAnalysis(
+                    saveToLibrary = saveToLibrary,
+                    customTitle = customTitle
+                )
+            }
         )
     } else if (state.showReportScreen) {
         BackHandler { viewModel.closeReportScreen() }
@@ -102,7 +110,9 @@ fun ChessReviewScreen(
             onStartReview = { viewModel.startInteractiveReviewFromReport() },
             onJumpToMove = { viewModel.jumpToPlyFromReport(it) },
             onOpenGames = { showGamesMenuDialog = true },
-            onOpenSettings = { showEngineDialog = true }
+            onOpenAppearance = { showAppearanceStudioDialog = true },
+            onOpenSettings = { showEngineDialog = true },
+            onSaveGame = { showSaveGameDialog = true }
         )
     } else {
         val activeNode = state.moves.getOrNull(state.currentPly - 1)
@@ -116,14 +126,18 @@ fun ChessReviewScreen(
                 .navigationBarsPadding()
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // 1. Clean Chess.com Top Bar
+                // 1. Sleek Luxury Top Bar
                 ChessComTopBar(
                     title = if (state.moves.isEmpty() && activeNode == null) "Analysis Board" else "Game Review",
                     onBack = {
                         if (state.moves.isEmpty()) showGamesMenuDialog = true else viewModel.openReportScreen()
                     },
                     onOpenGames = { showGamesMenuDialog = true },
-                    onOpenSettings = { showEngineDialog = true }
+                    onOpenAppearance = { showAppearanceStudioDialog = true },
+                    onOpenSettings = { showEngineDialog = true },
+                    showSaveAction = state.canSaveCurrentGame,
+                    isSaved = state.isCurrentGameSaved,
+                    onSaveGame = { showSaveGameDialog = true }
                 )
 
                 // Slim background review progress indicator
@@ -141,27 +155,49 @@ fun ChessReviewScreen(
                     )
                 }
 
-                // Variation / Status pill when exploring custom lines or showing warnings
-                if (state.statusBannerMessage != null || state.isBranchedVariation) {
+                // Engine PV Line Demonstration / Variation / Status banner pill
+                val demo = state.engineLineDemo
+                val bannerMsg = state.statusBannerMessage
+                if (demo != null || bannerMsg != null || state.isBranchedVariation) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(ChessDesignTokens.SurfaceElevated)
-                            .border(0.5.dp, ChessDesignTokens.BorderSubtle)
+                            .background(
+                                if (demo != null) ChessDesignTokens.AccentGold.copy(alpha = 0.14f)
+                                else ChessDesignTokens.SurfaceElevated
+                            )
+                            .border(
+                                0.5.dp,
+                                if (demo != null) ChessDesignTokens.BorderGold else ChessDesignTokens.BorderSubtle
+                            )
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = state.statusBannerMessage
-                                ?: "Previewing custom continuation",
-                            color = ChessDesignTokens.TextPrimary,
+                            text = when {
+                                demo != null -> "${demo.label} (${demo.stepIndex}/${demo.totalSteps}): ${demo.pvSanLine}"
+                                bannerMsg != null -> bannerMsg
+                                else -> "Previewing custom continuation"
+                            },
+                            color = if (demo != null) ChessDesignTokens.AccentGoldHighlight else ChessDesignTokens.TextPrimary,
                             fontSize = 11.sp,
+                            fontWeight = if (demo != null) FontWeight.SemiBold else FontWeight.Normal,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        if (state.isBranchedVariation) {
+                        if (demo != null) {
+                            Text(
+                                text = "Back to Game",
+                                color = ChessDesignTokens.AccentGreenHighlight,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                modifier = Modifier
+                                    .clickable { viewModel.stopEngineLineDemo() }
+                                    .padding(start = 10.dp)
+                            )
+                        } else if (state.isBranchedVariation) {
                             Text(
                                 text = "Back to Game",
                                 color = ChessDesignTokens.AccentGreenHighlight,
@@ -186,7 +222,7 @@ fun ChessReviewScreen(
 
                 Spacer(modifier = Modifier.weight(0.3f))
 
-                // 2. Coach Avatar + Crisp White Reasoning Speech Bubble
+                // 2. Expressive GothamChess-Inspired Coach Avatar + Stockfish 19 Reasoning Bubble
                 MoveCoachBanner(
                     currentMoveSan = activeNode?.san,
                     currentPly = state.currentPly,
@@ -196,7 +232,10 @@ fun ChessReviewScreen(
                     onPlayBestMove = { bestUci ->
                         val mv = state.currentPosition.uciToMove(bestUci)
                         if (mv != null) viewModel.tryUserMove(mv.from, mv.to)
-                    }
+                    },
+                    onShowRecommendedLine = if (activeEval != null && (activeEval.bestPvUci.isNotEmpty() || activeEval.bestMoveUci != null)) {
+                        { viewModel.showRecommendedBestLine() }
+                    } else null
                 )
 
                 // 3. Minimal Framed Eval Bar + 1:1 Chessboard Hero
@@ -221,16 +260,17 @@ fun ChessReviewScreen(
                     Spacer(modifier = Modifier.width(4.dp))
 
                     ChessBoardView(
-                        position = state.currentPosition,
-                        lastMove = activeNode?.move,
-                        lastMoveClassification = activeEval?.classification,
-                        bestMoveUci = state.liveEval?.bestMoveUci,
-                        secondMoveUci = state.liveEval?.secondLine?.bestMoveUci,
-                        showBestMoveArrow = state.showBestMoveArrow,
+                        position = demo?.position ?: state.currentPosition,
+                        lastMove = if (demo != null) demo.lastMove else activeNode?.move,
+                        lastMoveClassification = if (demo != null) null else activeEval?.classification,
+                        bestMoveUci = if (demo != null) null else state.liveEval?.bestMoveUci,
+                        secondMoveUci = if (demo != null) null else state.liveEval?.secondLine?.bestMoveUci,
+                        showBestMoveArrow = state.showBestMoveArrow && demo == null,
                         isFlipped = state.isFlipped,
                         boardTheme = state.boardTheme,
+                        pieceSet = state.pieceSet,
                         onMoveAttempt = { from, to -> viewModel.tryUserMove(from, to) },
-                        pendingPromotion = state.pendingPromotion,
+                        pendingPromotion = if (demo != null) null else state.pendingPromotion,
                         onSelectPromotion = { viewModel.confirmPromotion(it) },
                         onDismissPromotion = { viewModel.cancelPromotion() },
                         onIllegalMove = { viewModel.playIllegalMoveSound() },
@@ -258,10 +298,15 @@ fun ChessReviewScreen(
                 )
 
                 // 6. Bottom Action Bar (Show, Best, Flip, Report, Next)
+                val hasShowableLine = demo != null ||
+                    state.liveEval?.topLine?.pvUci?.isNotEmpty() == true ||
+                    activeEval?.refutationPvUci?.isNotEmpty() == true ||
+                    activeEval?.bestPvUci?.isNotEmpty() == true
                 BottomReviewBar(
+                    showLineActive = demo != null,
                     showBestActive = state.showBestMoveArrow,
                     isFlipped = state.isFlipped,
-                    canShowLine = state.liveEval?.bestMoveUci != null,
+                    canShowLine = hasShowableLine,
                     hasNextMove = state.currentPly < state.moves.size,
                     hasMoves = state.moves.isNotEmpty(),
                     onShowClick = { viewModel.showBestLineMove() },
@@ -318,20 +363,55 @@ fun ChessReviewScreen(
             onDismiss = { showGamesMenuDialog = false },
             onOpenImport = { showImportDialog = true },
             onOpenImageScan = onPickBoardImage,
+            onOpenSavedGames = { showSavedGamesDialog = true },
+            onSaveCurrentGame = { showSaveGameDialog = true },
             onOpenSamples = { showSamplesDialog = true },
             onNewBoard = { viewModel.startNewFreeBoard() },
             onJumpToStart = { viewModel.jumpToStart() },
             onJumpToEnd = { viewModel.jumpToEnd() },
-            hasMoves = state.moves.isNotEmpty()
+            hasMoves = state.moves.isNotEmpty(),
+            savedGamesCount = state.savedGames.size,
+            canSaveCurrent = state.canSaveCurrentGame,
+            isCurrentSaved = state.isCurrentGameSaved
         )
     }
 
     if (showImportDialog) {
         ImportPgnDialog(
             onDismiss = { showImportDialog = false },
-            onImportText = { viewModel.importPgnText(it, "Pasted PGN") },
+            onImportText = { pgnText, saveToLibrary, customTitle ->
+                viewModel.importPgnText(
+                    rawText = pgnText,
+                    sourceLabel = "Pasted PGN",
+                    saveToLibrary = saveToLibrary,
+                    customTitle = customTitle
+                )
+            },
             onPasteFromClipboard = onPasteFromClipboard,
             onPickPgnFile = onPickPgnFile
+        )
+    }
+
+    if (showSavedGamesDialog) {
+        SavedGamesDialog(
+            savedGames = state.savedGames,
+            activeSavedGameId = state.activeSavedGameId,
+            onSelectGame = { viewModel.loadSavedGame(it) },
+            onRenameGame = { id, newTitle -> viewModel.renameSavedGame(id, newTitle) },
+            onDeleteGame = { id -> viewModel.deleteSavedGame(id) },
+            onDismiss = { showSavedGamesDialog = false }
+        )
+    }
+
+    if (showSaveGameDialog) {
+        SaveGameDialog(
+            initialTitle = viewModel.suggestedSaveTitle(),
+            source = state.activeGameSource,
+            isExistingSaved = state.activeSavedGameId != null,
+            onSave = { title, overwriteExisting ->
+                viewModel.saveCurrentGame(titleInput = title, overwriteExisting = overwriteExisting)
+            },
+            onDismiss = { showSaveGameDialog = false }
         )
     }
 
@@ -355,16 +435,44 @@ fun ChessReviewScreen(
             availability = state.engineAvailability,
             analysisSpeed = state.analysisSpeed,
             boardTheme = state.boardTheme,
+            pieceSet = state.pieceSet,
+            soundPack = state.soundPack,
             isFlipped = state.isFlipped,
             isSoundEnabled = state.isSoundEnabled,
             playVsEngine = state.playVsEngine,
             onSetDepth = { viewModel.setAnalysisDepth(it) },
             onCycleTheme = { viewModel.cycleBoardTheme() },
+            onOpenAppearanceStudio = {
+                showEngineDialog = false
+                showAppearanceStudioDialog = true
+            },
             onFlipBoard = { viewModel.toggleFlipBoard() },
             onToggleSound = { viewModel.toggleSound() },
             onTogglePlayVsSf = { viewModel.togglePlayVsEngine() },
             onReAnalyze = { viewModel.startFullGameReview() },
             onDismiss = { showEngineDialog = false }
+        )
+    }
+
+    if (showAppearanceStudioDialog) {
+        AppearanceStudioDialog(
+            boardTheme = state.boardTheme,
+            pieceSet = state.pieceSet,
+            soundPack = state.soundPack,
+            isSoundEnabled = state.isSoundEnabled,
+            masterVolume = state.masterVolume,
+            isHapticsEnabled = state.isHapticsEnabled,
+            onSelectBoardTheme = { viewModel.selectBoardTheme(it) },
+            onSelectPieceSet = { viewModel.selectPieceSet(it) },
+            onSelectSoundPack = { viewModel.selectSoundPack(it) },
+            onSetMasterVolume = { viewModel.setMasterVolume(it) },
+            onPreviewSound = { viewModel.previewCurrentSound() },
+            onToggleHaptics = { viewModel.toggleHaptics() },
+            onApplyPreset = { theme, pieces, sound ->
+                viewModel.applyAppearancePreset(theme, pieces, sound)
+            },
+            onToggleSound = { viewModel.toggleSound() },
+            onDismiss = { showAppearanceStudioDialog = false }
         )
     }
 }
@@ -374,7 +482,11 @@ internal fun ChessComTopBar(
     title: String,
     onBack: () -> Unit,
     onOpenGames: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenAppearance: (() -> Unit)? = null,
+    showSaveAction: Boolean = false,
+    isSaved: Boolean = false,
+    onSaveGame: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
@@ -427,6 +539,36 @@ internal fun ChessComTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                if (showSaveAction && onSaveGame != null) {
+                    TactilePressBox(
+                        onClick = onSaveGame,
+                        shape = CircleShape,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Canvas(modifier = Modifier.size(20.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            val strokeW = size.minDimension * 0.11f
+                            val bookmark = Path().apply {
+                                moveTo(w * 0.27f, h * 0.16f)
+                                lineTo(w * 0.73f, h * 0.16f)
+                                lineTo(w * 0.73f, h * 0.84f)
+                                lineTo(w * 0.50f, h * 0.65f)
+                                lineTo(w * 0.27f, h * 0.84f)
+                                close()
+                            }
+                            if (isSaved) {
+                                drawPath(bookmark, color = ChessDesignTokens.AccentGreenHighlight, style = Fill)
+                            } else {
+                                drawPath(
+                                    bookmark,
+                                    color = ChessDesignTokens.TextSecondary,
+                                    style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                            }
+                        }
+                    }
+                }
                 TactilePressBox(
                     onClick = onOpenGames,
                     shape = CircleShape,
@@ -448,6 +590,41 @@ internal fun ChessComTopBar(
                             strokeW * 1.1f,
                             StrokeCap.Round
                         )
+                    }
+                }
+
+                if (onOpenAppearance != null) {
+                    TactilePressBox(
+                        onClick = onOpenAppearance,
+                        shape = CircleShape,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        // Crisp 2x2 luxury inlaid board & sparkle theme studio icon in burnished gold
+                        Canvas(modifier = Modifier.size(20.dp)) {
+                            val gold = ChessDesignTokens.AccentGold
+                            val pad = size.minDimension * 0.14f
+                            val cell = (size.minDimension - pad * 2f) / 2f
+                            val strokeW = size.minDimension * 0.095f
+                            // Outer diamond-sharp rounded frame
+                            drawRoundRect(
+                                color = gold,
+                                topLeft = Offset(pad, pad),
+                                size = androidx.compose.ui.geometry.Size(cell * 2f, cell * 2f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.minDimension * 0.12f),
+                                style = Stroke(width = strokeW)
+                            )
+                            // Filled alternating checkerboard tiles
+                            drawRect(
+                                color = gold.copy(alpha = 0.88f),
+                                topLeft = Offset(pad + strokeW * 0.4f, pad + strokeW * 0.4f),
+                                size = androidx.compose.ui.geometry.Size(cell - strokeW * 0.4f, cell - strokeW * 0.4f)
+                            )
+                            drawRect(
+                                color = gold.copy(alpha = 0.88f),
+                                topLeft = Offset(pad + cell, pad + cell),
+                                size = androidx.compose.ui.geometry.Size(cell - strokeW * 0.4f, cell - strokeW * 0.4f)
+                            )
+                        }
                     }
                 }
 
@@ -498,7 +675,7 @@ private fun MatchInfoStrip(state: ReviewUiState) {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            PlayerMiniAvatar(isWhite = true, activeTurn = whiteTurn)
+            PlayerMiniAvatar(isWhite = true, activeTurn = whiteTurn, pieceSet = state.pieceSet)
             Spacer(modifier = Modifier.width(6.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -514,6 +691,7 @@ private fun MatchInfoStrip(state: ReviewUiState) {
                     CapturedPiecesCompactRow(
                         capturedTypes = state.capturedMaterial.capturedByWhite,
                         capturedPieceColor = PieceColor.BLACK,
+                        pieceSet = state.pieceSet,
                         materialLead = lead.takeIf { it > 0 }
                     )
                 }
@@ -537,7 +715,7 @@ private fun MatchInfoStrip(state: ReviewUiState) {
         } else {
             Text(
                 text = state.openingInfo?.eco?.takeIf { it.isNotBlank() } ?: "vs",
-                color = ChessDesignTokens.TextMuted,
+                color = ChessDesignTokens.AccentGold.copy(alpha = 0.72f),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 style = ChessDesignTokens.TabularStyle,
@@ -568,12 +746,13 @@ private fun MatchInfoStrip(state: ReviewUiState) {
                     CapturedPiecesCompactRow(
                         capturedTypes = state.capturedMaterial.capturedByBlack,
                         capturedPieceColor = PieceColor.WHITE,
+                        pieceSet = state.pieceSet,
                         materialLead = (-lead).takeIf { lead < 0 }
                     )
                 }
             }
             Spacer(modifier = Modifier.width(6.dp))
-            PlayerMiniAvatar(isWhite = false, activeTurn = !whiteTurn)
+            PlayerMiniAvatar(isWhite = false, activeTurn = !whiteTurn, pieceSet = state.pieceSet)
         }
     }
 }
@@ -581,25 +760,28 @@ private fun MatchInfoStrip(state: ReviewUiState) {
 @Composable
 private fun PlayerMiniAvatar(
     isWhite: Boolean,
-    activeTurn: Boolean
+    activeTurn: Boolean,
+    pieceSet: PieceSet
 ) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(22.dp)
-            .clip(RoundedCornerShape(5.dp))
-            .background(if (isWhite) Color(0xFFE7E5DF) else Color(0xFF393632))
+            .size(24.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (isWhite) Color(0xFF332F2A) else Color(0xFF23211E))
             .border(
                 width = if (activeTurn) 1.5.dp else 1.dp,
-                color = if (activeTurn) ChessDesignTokens.AccentGreen else ChessDesignTokens.BorderSubtle,
-                shape = RoundedCornerShape(5.dp)
+                color = if (activeTurn) ChessDesignTokens.AccentGold else ChessDesignTokens.BorderSubtle,
+                shape = RoundedCornerShape(6.dp)
             )
     ) {
-        Canvas(modifier = Modifier.size(16.dp)) {
+        Canvas(modifier = Modifier.size(18.dp)) {
             drawPiece(
                 piece = Piece(if (isWhite) PieceColor.WHITE else PieceColor.BLACK, PieceType.KING),
                 topLeft = Offset.Zero,
-                squareSize = size.minDimension
+                squareSize = size.minDimension,
+                pieceSet = pieceSet,
+                drawShadow = false
             )
         }
     }
@@ -609,6 +791,7 @@ private fun PlayerMiniAvatar(
 private fun CapturedPiecesCompactRow(
     capturedTypes: List<PieceType>,
     capturedPieceColor: PieceColor,
+    pieceSet: PieceSet,
     materialLead: Int?
 ) {
     Row(
@@ -616,11 +799,13 @@ private fun CapturedPiecesCompactRow(
         horizontalArrangement = Arrangement.spacedBy(1.dp)
     ) {
         capturedTypes.take(7).forEach { pt ->
-            Canvas(modifier = Modifier.size(10.dp)) {
+            Canvas(modifier = Modifier.size(11.dp)) {
                 drawPiece(
                     piece = Piece(capturedPieceColor, pt),
                     topLeft = Offset.Zero,
-                    squareSize = size.minDimension
+                    squareSize = size.minDimension,
+                    pieceSet = pieceSet,
+                    drawShadow = false
                 )
             }
         }
@@ -639,6 +824,7 @@ private fun CapturedPiecesCompactRow(
 
 @Composable
 private fun BottomReviewBar(
+    showLineActive: Boolean,
     showBestActive: Boolean,
     isFlipped: Boolean,
     canShowLine: Boolean,
@@ -659,9 +845,9 @@ private fun BottomReviewBar(
             .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
         BottomBarIconTab(
-            label = "Show",
+            label = if (showLineActive) "Reset" else "Show",
             enabled = canShowLine,
-            active = false,
+            active = showLineActive,
             modifier = Modifier.weight(0.66f),
             onClick = onShowClick
         ) { color ->

@@ -33,7 +33,9 @@ data class MoveEvaluationResult(
     val bestMoveUci: String?,
     val bestMoveSan: String?,
     val explanation: String,
-    val moveAccuracy: Double
+    val moveAccuracy: Double,
+    val bestPvUci: List<String> = emptyList(),
+    val refutationPvUci: List<String> = emptyList()
 ) {
     fun formatEvalAfter(): String {
         mateWhiteAfter?.let { m ->

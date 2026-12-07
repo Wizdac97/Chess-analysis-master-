@@ -1,6 +1,7 @@
 package com.offlinechess.review.ui
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -23,9 +24,14 @@ import com.offlinechess.review.chess.PieceType
 import com.offlinechess.review.engine.EngineAvailability
 import com.offlinechess.review.engine.PositionEvaluation
 import com.offlinechess.review.engine.StockfishEngine
+import com.offlinechess.review.engine.StockfishUciGuard
 import com.offlinechess.review.pgn.ParsedPgnGame
 import com.offlinechess.review.pgn.PgnMoveNode
 import com.offlinechess.review.pgn.PgnParser
+import com.offlinechess.review.pgn.PgnSerializer
+import com.offlinechess.review.pgn.SavedGameEntry
+import com.offlinechess.review.pgn.SavedGameSource
+import com.offlinechess.review.pgn.SavedGamesRepository
 import com.offlinechess.review.vision.BoardCropRegion
 import com.offlinechess.review.vision.BoardRecognizer
 import com.offlinechess.review.vision.FenPositionValidator
@@ -34,6 +40,7 @@ import com.offlinechess.review.vision.PixelImage
 import com.offlinechess.review.vision.PositionValidationResult
 import com.offlinechess.review.vision.RecognizedBoardResult
 import com.offlinechess.review.vision.TemplateBoardRecognizer
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,17 +51,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-enum class BoardTheme(
-    val displayName: String,
-    val lightSquareArgb: Long,
-    val darkSquareArgb: Long,
-    val highlightArgb: Long
-) {
-    CLASSIC_GREEN("Tournament Green", 0xFFEEEED2, 0xFF769656, 0xFFF5F682),
-    WOOD_BROWN("Walnut Wood", 0xFFF0D9B5, 0xFFB58863, 0xFFCDD26A),
-    MIDNIGHT_BLUE("Slate Blue", 0xFFDEE3E6, 0xFF6B8BA4, 0xFF9BC53D)
-}
 
 enum class AnalysisSpeed(
     val label: String,
@@ -90,6 +86,15 @@ data class CapturedMaterialInfo(
     val whiteMaterialLeadPawns: Int = 0
 )
 
+data class EngineLineDemoState(
+    val label: String,
+    val pvSanLine: String,
+    val position: ChessPosition,
+    val lastMove: ChessMove?,
+    val stepIndex: Int,
+    val totalSteps: Int
+)
+
 data class ReviewUiState(
     val gameTitle: String = "Analysis Board",
     val whitePlayer: String = "White",
@@ -122,7 +127,12 @@ data class ReviewUiState(
     val isFlipped: Boolean = false,
     val showBestMoveArrow: Boolean = true,
     val isSoundEnabled: Boolean = true,
-    val boardTheme: BoardTheme = BoardTheme.CLASSIC_GREEN,
+    val masterVolume: Float = 0.90f,
+    val isHapticsEnabled: Boolean = true,
+    val boardTheme: BoardTheme = BoardTheme.DEFAULT,
+    val pieceSet: PieceSet = PieceSet.DEFAULT,
+    val soundPack: SoundPack = SoundPack.DEFAULT,
+    val engineLineDemo: EngineLineDemoState? = null,
     val analysisSpeed: AnalysisSpeed = AnalysisSpeed.BALANCED,
     val playVsEngine: Boolean = false,
     val humanColor: PieceColor = PieceColor.WHITE,
@@ -130,8 +140,17 @@ data class ReviewUiState(
     val pendingPromotion: Pair<Int, Int>? = null,
     val statusBannerMessage: String? = null,
     val isDecodingScanImage: Boolean = false,
-    val boardScanSession: BoardScanSession? = null
-)
+    val boardScanSession: BoardScanSession? = null,
+    val activeGameSource: SavedGameSource = SavedGameSource.ANALYSIS,
+    val savedGames: List<SavedGameEntry> = emptyList(),
+    val activeSavedGameId: String? = null,
+    val isCurrentGameSaved: Boolean = false
+) {
+    val canSaveCurrentGame: Boolean
+        get() = activeGameSource != SavedGameSource.ANALYSIS ||
+            moves.isNotEmpty() ||
+            initialFen != ChessPosition.INITIAL_FEN
+}
 
 enum class BoardScanStep {
     CROPPING,
@@ -177,17 +196,44 @@ data class BoardScanSession(
 class ChessReviewViewModel(application: Application) : AndroidViewModel(application) {
 
     private val engine = StockfishEngine(application.applicationContext)
-    private val soundPlayer = ChessSoundPlayer(application.applicationContext)
+    private val appearancePrefs = application.applicationContext.getSharedPreferences(
+        "brilliant_appearance_v1",
+        Context.MODE_PRIVATE
+    )
+    private val initialMasterVolume = appearancePrefs.getFloat("master_volume", 0.90f).coerceIn(0f, 1f)
+    private val initialHapticsEnabled = appearancePrefs.getBoolean("haptics_enabled", true).also {
+        ChessHapticsConfig.isEnabled = it
+    }
+    private val soundPlayer = ChessSoundPlayer(application.applicationContext).apply {
+        isEnabled = appearancePrefs.getBoolean("sound_enabled", true)
+        masterVolume = initialMasterVolume
+        activePack = SoundPack.fromName(appearancePrefs.getString("sound_pack", null))
+    }
     private val boardRecognizer: BoardRecognizer = TemplateBoardRecognizer()
+    private val savedGamesRepository = SavedGamesRepository(
+        File(application.applicationContext.filesDir, "saved_games_v1.json")
+    )
     private val positionEvalCache = ConcurrentHashMap<String, PositionEvaluation>()
 
     private var activeLoadedGame: ParsedPgnGame? = null
+    private var pendingSaveAfterMultiSelect: Boolean = false
+    private var pendingMultiSelectCustomTitle: String? = null
     private var liveAnalysisJob: Job? = null
     private var fullReviewJob: Job? = null
     private var backfillJob: Job? = null
     private var autoPlayJob: Job? = null
+    private var pvDemoJob: Job? = null
 
-    private val _uiState = MutableStateFlow(ReviewUiState())
+    private val _uiState = MutableStateFlow(
+        ReviewUiState(
+            boardTheme = BoardTheme.fromName(appearancePrefs.getString("board_theme", null)),
+            pieceSet = PieceSet.fromName(appearancePrefs.getString("piece_set", null)),
+            soundPack = SoundPack.fromName(appearancePrefs.getString("sound_pack", null)),
+            isSoundEnabled = appearancePrefs.getBoolean("sound_enabled", true),
+            masterVolume = initialMasterVolume,
+            isHapticsEnabled = initialHapticsEnabled
+        )
+    )
     val uiState: StateFlow<ReviewUiState> = _uiState.asStateFlow()
 
     init {
@@ -196,6 +242,9 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun initializeEngineAndDefaultBoard() {
         viewModelScope.launch {
+            val loadedSaved = withContext(Dispatchers.IO) { savedGamesRepository.loadAll() }
+            _uiState.update { it.copy(savedGames = loadedSaved) }
+
             val availability = engine.checkAvailability()
             _uiState.update { it.copy(engineAvailability = availability) }
 
@@ -208,7 +257,12 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun importPgnText(rawText: String, sourceLabel: String = "Shared PGN") {
+    fun importPgnText(
+        rawText: String,
+        sourceLabel: String = "Shared PGN",
+        saveToLibrary: Boolean = false,
+        customTitle: String? = null
+    ) {
         val parsedGames = PgnParser.parseAll(rawText)
         if (parsedGames.isEmpty()) {
             _uiState.update {
@@ -217,8 +271,19 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
             return
         }
         if (parsedGames.size == 1) {
-            loadParsedGame(parsedGames.first(), autoStartReview = true)
+            pendingSaveAfterMultiSelect = false
+            pendingMultiSelectCustomTitle = null
+            loadParsedGame(
+                game = parsedGames.first(),
+                autoStartReview = true,
+                source = SavedGameSource.PGN_IMPORT
+            )
+            if (saveToLibrary) {
+                saveCurrentGame(titleInput = customTitle ?: suggestedSaveTitle(), overwriteExisting = false)
+            }
         } else {
+            pendingSaveAfterMultiSelect = saveToLibrary
+            pendingMultiSelectCustomTitle = customTitle
             _uiState.update {
                 it.copy(
                     pendingImportedGames = parsedGames,
@@ -229,20 +294,44 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun selectPendingImportedGame(game: ParsedPgnGame) {
+        val shouldSave = pendingSaveAfterMultiSelect
+        val customTitle = pendingMultiSelectCustomTitle
+        pendingSaveAfterMultiSelect = false
+        pendingMultiSelectCustomTitle = null
         _uiState.update { it.copy(pendingImportedGames = emptyList()) }
-        loadParsedGame(game, autoStartReview = true)
+        loadParsedGame(
+            game = game,
+            autoStartReview = true,
+            source = SavedGameSource.PGN_IMPORT
+        )
+        if (shouldSave) {
+            saveCurrentGame(titleInput = customTitle ?: suggestedSaveTitle(), overwriteExisting = false)
+        }
     }
 
     fun dismissPendingGamesPicker() {
+        pendingSaveAfterMultiSelect = false
+        pendingMultiSelectCustomTitle = null
         _uiState.update { it.copy(pendingImportedGames = emptyList()) }
     }
 
     fun loadSampleGame(pgn: String) {
         val parsed = PgnParser.parseFirst(pgn) ?: return
-        loadParsedGame(parsed, autoStartReview = true)
+        loadParsedGame(
+            game = parsed,
+            autoStartReview = true,
+            source = SavedGameSource.ANALYSIS,
+            savedGameId = null
+        )
     }
 
-    fun loadParsedGame(game: ParsedPgnGame, autoStartReview: Boolean = true) {
+    fun loadParsedGame(
+        game: ParsedPgnGame,
+        autoStartReview: Boolean = true,
+        source: SavedGameSource = SavedGameSource.PGN_IMPORT,
+        savedGameId: String? = null,
+        overrideFlipped: Boolean? = null
+    ) {
         cancelBackgroundJobs()
         activeLoadedGame = game
         val startPos = ChessPosition.fromFen(game.initialFen)
@@ -286,9 +375,13 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 reviewProgressPly = 0,
                 reviewTotalPlies = game.mainline.size,
                 isAutoPlaying = false,
+                isFlipped = overrideFlipped ?: it.isFlipped,
                 showReportScreen = false,
                 pendingPromotion = null,
-                statusBannerMessage = if (game.warnings.isNotEmpty()) game.warnings.first() else null
+                statusBannerMessage = if (game.warnings.isNotEmpty()) game.warnings.first() else null,
+                activeGameSource = source,
+                activeSavedGameId = savedGameId,
+                isCurrentGameSaved = savedGameId != null
             )
         }
 
@@ -336,13 +429,22 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 isAutoPlaying = false,
                 showReportScreen = false,
                 pendingPromotion = null,
-                statusBannerMessage = null
+                statusBannerMessage = null,
+                activeGameSource = SavedGameSource.ANALYSIS,
+                activeSavedGameId = null,
+                isCurrentGameSaved = false
             )
         }
         refreshLiveAnalysisForCurrentPly()
     }
 
-    fun loadCustomFenPosition(fen: String, isFlipped: Boolean) {
+    fun loadCustomFenPosition(
+        fen: String,
+        isFlipped: Boolean,
+        source: SavedGameSource = SavedGameSource.ANALYSIS,
+        savedGameId: String? = null,
+        title: String? = null
+    ) {
         cancelBackgroundJobs()
         activeLoadedGame = null
         val pos = ChessPosition.fromFen(fen)
@@ -352,7 +454,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         soundPlayer.play(ChessSoundEffect.GAME_START)
         _uiState.update {
             it.copy(
-                gameTitle = "Analysis Board",
+                gameTitle = title ?: if (source == SavedGameSource.BOARD_SCAN) "Scanned Board" else "Analysis Board",
                 whitePlayer = "White",
                 blackPlayer = "Black",
                 whiteElo = null,
@@ -383,7 +485,10 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 pendingPromotion = null,
                 statusBannerMessage = null,
                 boardScanSession = null,
-                isDecodingScanImage = false
+                isDecodingScanImage = false,
+                activeGameSource = source,
+                activeSavedGameId = savedGameId,
+                isCurrentGameSaved = savedGameId != null
             )
         }
         refreshLiveAnalysisForCurrentPly()
@@ -594,10 +699,166 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun confirmScannedBoardAnalysis() {
+    fun confirmScannedBoardAnalysis(saveToLibrary: Boolean = false, customTitle: String? = null) {
         val session = _uiState.value.boardScanSession ?: return
         val fen = session.validation.takeIf { it.isValid }?.fen ?: return
-        loadCustomFenPosition(fen = fen, isFlipped = session.isFlipped)
+        val cleanTitle = customTitle?.trim()?.ifBlank { null }
+        loadCustomFenPosition(
+            fen = fen,
+            isFlipped = session.isFlipped,
+            source = SavedGameSource.BOARD_SCAN,
+            savedGameId = null,
+            title = cleanTitle ?: "Scanned Board"
+        )
+        if (saveToLibrary) {
+            saveCurrentGame(titleInput = cleanTitle ?: suggestedSaveTitle(), overwriteExisting = false)
+        }
+    }
+
+    fun suggestedSaveTitle(): String {
+        val state = _uiState.value
+        return PgnSerializer.buildDefaultTitle(
+            source = state.activeGameSource,
+            gameTitle = state.gameTitle,
+            whitePlayer = state.whitePlayer,
+            blackPlayer = state.blackPlayer,
+            initialFen = state.initialFen,
+            moves = state.moves
+        )
+    }
+
+    fun saveCurrentGame(titleInput: String, overwriteExisting: Boolean = true) {
+        val state = _uiState.value
+        if (!state.canSaveCurrentGame) return
+
+        val mergedTags = LinkedHashMap<String, String>()
+        activeLoadedGame?.tags?.let { mergedTags.putAll(it) }
+        val finalTitle = titleInput.trim().ifBlank { suggestedSaveTitle() }
+
+        mergedTags["Event"] = if (state.activeGameSource == SavedGameSource.BOARD_SCAN) {
+            finalTitle
+        } else {
+            state.gameTitle.ifBlank { finalTitle }
+        }
+        mergedTags["White"] = state.whitePlayer.ifBlank { "White" }
+        mergedTags["Black"] = state.blackPlayer.ifBlank { "Black" }
+        mergedTags["Result"] = state.resultTag.ifBlank { "*" }
+        state.whiteElo?.let { mergedTags["WhiteElo"] = it }
+        state.blackElo?.let { mergedTags["BlackElo"] = it }
+        state.openingInfo?.let { info ->
+            if (info.eco.isNotBlank()) mergedTags.putIfAbsent("ECO", info.eco)
+            if (info.name.isNotBlank()) mergedTags.putIfAbsent("Opening", info.name)
+        }
+
+        val pgn = PgnSerializer.serialize(
+            tags = mergedTags,
+            initialFen = state.initialFen,
+            moves = state.moves,
+            result = state.resultTag
+        )
+        val subtitle = PgnSerializer.buildSubtitle(
+            source = state.activeGameSource,
+            whitePlayer = state.whitePlayer,
+            blackPlayer = state.blackPlayer,
+            resultTag = state.resultTag,
+            initialFen = state.initialFen,
+            moves = state.moves
+        )
+        val sideChar = try {
+            if (ChessPosition.fromFen(state.initialFen).sideToMove == PieceColor.BLACK) "b" else "w"
+        } catch (_: Exception) {
+            "w"
+        }
+
+        val entryId = if (overwriteExisting && state.activeSavedGameId != null) {
+            state.activeSavedGameId
+        } else {
+            savedGamesRepository.newId()
+        }
+        val entry = SavedGameEntry(
+            id = entryId,
+            title = finalTitle,
+            subtitle = subtitle,
+            source = state.activeGameSource,
+            savedAtEpochMs = System.currentTimeMillis(),
+            pgn = pgn,
+            initialFen = state.initialFen,
+            isFlipped = state.isFlipped,
+            plyCount = state.moves.size,
+            sideToMoveChar = sideChar
+        )
+
+        viewModelScope.launch {
+            val updatedList = withContext(Dispatchers.IO) {
+                savedGamesRepository.saveOrUpdate(entry)
+            }
+            _uiState.update {
+                it.copy(
+                    savedGames = updatedList,
+                    activeSavedGameId = entry.id,
+                    isCurrentGameSaved = true,
+                    statusBannerMessage = "Saved \"$finalTitle\" to Saved Games."
+                )
+            }
+        }
+    }
+
+    fun loadSavedGame(entry: SavedGameEntry) {
+        val parsed = PgnParser.parseFirst(entry.pgn)
+        if (parsed == null) {
+            loadCustomFenPosition(
+                fen = entry.initialFen,
+                isFlipped = entry.isFlipped,
+                source = entry.source,
+                savedGameId = entry.id,
+                title = entry.title
+            )
+            return
+        }
+        if (parsed.mainline.isEmpty()) {
+            loadCustomFenPosition(
+                fen = entry.initialFen,
+                isFlipped = entry.isFlipped,
+                source = entry.source,
+                savedGameId = entry.id,
+                title = entry.title
+            )
+        } else {
+            loadParsedGame(
+                game = parsed,
+                autoStartReview = parsed.mainline.isNotEmpty(),
+                source = entry.source,
+                savedGameId = entry.id,
+                overrideFlipped = entry.isFlipped
+            )
+        }
+    }
+
+    fun renameSavedGame(id: String, newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                savedGamesRepository.rename(id, clean)
+            }
+            _uiState.update { it.copy(savedGames = updated) }
+        }
+    }
+
+    fun deleteSavedGame(id: String) {
+        viewModelScope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                savedGamesRepository.delete(id)
+            }
+            _uiState.update { state ->
+                val clearedActive = state.activeSavedGameId == id
+                state.copy(
+                    savedGames = updated,
+                    activeSavedGameId = if (clearedActive) null else state.activeSavedGameId,
+                    isCurrentGameSaved = if (clearedActive) false else state.isCurrentGameSaved
+                )
+            }
+        }
     }
 
     fun returnToMainlineGame() {
@@ -629,6 +890,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun jumpToPly(targetPly: Int, playAudio: Boolean = true) {
+        stopEngineLineDemo()
         stopAutoPlay()
         val state = _uiState.value
         val clamped = targetPly.coerceIn(0, state.moves.size)
@@ -734,7 +996,13 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun toggleFlipBoard() {
-        _uiState.update { it.copy(isFlipped = !it.isFlipped) }
+        _uiState.update {
+            val dirtyFlip = it.activeSavedGameId != null && it.activeGameSource == SavedGameSource.BOARD_SCAN
+            it.copy(
+                isFlipped = !it.isFlipped,
+                isCurrentGameSaved = if (dirtyFlip) false else it.isCurrentGameSaved
+            )
+        }
     }
 
     fun toggleBestMoveArrow() {
@@ -745,15 +1013,109 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update {
             val next = !it.isSoundEnabled
             soundPlayer.isEnabled = next
+            appearancePrefs.edit().putBoolean("sound_enabled", next).apply()
             it.copy(isSoundEnabled = next)
         }
     }
 
     fun cycleBoardTheme() {
+        val all = BoardTheme.values()
+        val next = all[(_uiState.value.boardTheme.ordinal + 1) % all.size]
+        selectBoardTheme(next)
+    }
+
+    fun selectBoardTheme(theme: BoardTheme) {
+        val currentPack = _uiState.value.soundPack
+        // Auto-sync Wood/Stone acoustic pairing only if user hasn't picked a specialty profile
+        val nextPack = if (currentPack == SoundPack.WOOD || currentPack == SoundPack.STONE) {
+            when (theme.light.material) {
+                SquareMaterial.MARBLE, SquareMaterial.BRUSHED_METAL, SquareMaterial.STONE -> SoundPack.STONE
+                else -> SoundPack.WOOD
+            }
+        } else {
+            currentPack
+        }
+        soundPlayer.activePack = nextPack
+        appearancePrefs.edit()
+            .putString("board_theme", theme.name)
+            .putString("sound_pack", nextPack.name)
+            .apply()
         _uiState.update {
-            val all = BoardTheme.values()
-            val next = all[(it.boardTheme.ordinal + 1) % all.size]
-            it.copy(boardTheme = next)
+            it.copy(
+                boardTheme = theme,
+                soundPack = nextPack
+            )
+        }
+    }
+
+    fun selectPieceSet(pieceSet: PieceSet) {
+        appearancePrefs.edit().putString("piece_set", pieceSet.name).apply()
+        _uiState.update { it.copy(pieceSet = pieceSet) }
+    }
+
+    fun selectSoundPack(soundPack: SoundPack) {
+        val enableAudio = !soundPack.isSilent
+        if (enableAudio && !_uiState.value.isSoundEnabled) {
+            soundPlayer.isEnabled = true
+            appearancePrefs.edit().putBoolean("sound_enabled", true).apply()
+        }
+        soundPlayer.activePack = soundPack
+        appearancePrefs.edit().putString("sound_pack", soundPack.name).apply()
+        _uiState.update {
+            it.copy(
+                soundPack = soundPack,
+                isSoundEnabled = if (enableAudio) true else it.isSoundEnabled
+            )
+        }
+        if (!soundPack.isSilent) {
+            soundPlayer.previewPack(soundPack)
+        }
+    }
+
+    fun setMasterVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        soundPlayer.masterVolume = clamped
+        appearancePrefs.edit().putFloat("master_volume", clamped).apply()
+        _uiState.update { it.copy(masterVolume = clamped) }
+    }
+
+    fun previewCurrentSound() {
+        val pack = _uiState.value.soundPack
+        if (!pack.isSilent) {
+            soundPlayer.previewPack(pack)
+        }
+    }
+
+    fun toggleHaptics() {
+        _uiState.update {
+            val next = !it.isHapticsEnabled
+            ChessHapticsConfig.isEnabled = next
+            appearancePrefs.edit().putBoolean("haptics_enabled", next).apply()
+            it.copy(isHapticsEnabled = next)
+        }
+    }
+
+    fun applyAppearancePreset(theme: BoardTheme, pieceSet: PieceSet, soundPack: SoundPack) {
+        if (!soundPack.isSilent && !_uiState.value.isSoundEnabled) {
+            soundPlayer.isEnabled = true
+            appearancePrefs.edit().putBoolean("sound_enabled", true).apply()
+        }
+        soundPlayer.activePack = soundPack
+        appearancePrefs.edit()
+            .putString("board_theme", theme.name)
+            .putString("piece_set", pieceSet.name)
+            .putString("sound_pack", soundPack.name)
+            .apply()
+        _uiState.update {
+            it.copy(
+                boardTheme = theme,
+                pieceSet = pieceSet,
+                soundPack = soundPack,
+                isSoundEnabled = if (!soundPack.isSilent) true else it.isSoundEnabled
+            )
+        }
+        if (!soundPack.isSilent) {
+            soundPlayer.previewPack(soundPack)
         }
     }
 
@@ -828,14 +1190,128 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun stopEngineLineDemo() {
+        pvDemoJob?.cancel()
+        pvDemoJob = null
+        if (_uiState.value.engineLineDemo != null) {
+            _uiState.update { it.copy(engineLineDemo = null) }
+        }
+    }
+
+    /**
+     * Visually animates Stockfish 19's refutation line (after a Blunder/Mistake/Inaccuracy),
+     * missed winning line (after a Miss), or best continuation line (otherwise) directly on
+     * the board without altering the main game tree. Tapping again stops and restores the board.
+     */
     fun showBestLineMove() {
         val state = _uiState.value
-        val pvHead = state.liveEval?.bestMoveUci ?: return
-        val move = state.currentPosition.uciToMove(pvHead) ?: return
-        tryUserMove(move.from, move.to)
+        if (state.engineLineDemo != null) {
+            stopEngineLineDemo()
+            return
+        }
+        val activeNode = state.moves.getOrNull(state.currentPly - 1)
+        val activeEval = if (state.currentPly > 0) state.evaluationsByPly[state.currentPly] else null
+
+        val badMove = activeEval?.classification in listOf(
+            com.offlinechess.review.analysis.MoveClassification.BLUNDER,
+            com.offlinechess.review.analysis.MoveClassification.MISTAKE,
+            com.offlinechess.review.analysis.MoveClassification.INACCURACY
+        )
+        val isMiss = activeEval?.classification == com.offlinechess.review.analysis.MoveClassification.MISS
+
+        when {
+            isMiss && activeNode != null && activeEval != null && activeEval.bestPvUci.isNotEmpty() -> {
+                val startPos = StockfishUciGuard.sanitizeAndValidateFen(activeNode.fenBefore)?.position ?: return
+                launchEngineLineDemo("Missed Best Line", startPos, activeEval.bestPvUci)
+            }
+            badMove && activeEval != null && activeEval.refutationPvUci.isNotEmpty() -> {
+                launchEngineLineDemo("Stockfish 19 Refutation", state.currentPosition, activeEval.refutationPvUci)
+            }
+            state.liveEval?.topLine?.pvUci?.isNotEmpty() == true -> {
+                val label = if (badMove) "Stockfish 19 Refutation" else "Stockfish 19 Best Line"
+                launchEngineLineDemo(label, state.currentPosition, state.liveEval.topLine!!.pvUci)
+            }
+            activeNode != null && activeEval != null && activeEval.bestPvUci.isNotEmpty() -> {
+                val startPos = StockfishUciGuard.sanitizeAndValidateFen(activeNode.fenBefore)?.position ?: return
+                launchEngineLineDemo("Stockfish 19 Best Line", startPos, activeEval.bestPvUci)
+            }
+        }
+    }
+
+    /** Demonstrates Stockfish 19's recommended alternative line starting before the current move. */
+    fun showRecommendedBestLine() {
+        val state = _uiState.value
+        val activeNode = state.moves.getOrNull(state.currentPly - 1) ?: return
+        val activeEval = state.evaluationsByPly[state.currentPly] ?: return
+        val pv = activeEval.bestPvUci.ifEmpty { listOfNotNull(activeEval.bestMoveUci) }
+        if (pv.isEmpty()) return
+        val startPos = StockfishUciGuard.sanitizeAndValidateFen(activeNode.fenBefore)?.position ?: return
+        launchEngineLineDemo("Best Alternative", startPos, pv)
+    }
+
+    private fun launchEngineLineDemo(label: String, startPos: ChessPosition, pvUci: List<String>) {
+        stopAutoPlay()
+        stopEngineLineDemo()
+        val steps = StockfishUciGuard.simulateValidPv(startPos, pvUci, maxPlies = 5)
+        if (steps.isEmpty()) return
+
+        // Format readable SAN preview string for the top demonstration banner
+        val sanTokens = mutableListOf<String>()
+        var cursor = startPos
+        for ((mv, nextPos) in steps) {
+            sanTokens += cursor.moveToSan(mv)
+            cursor = nextPos
+        }
+        val pvSanLine = sanTokens.joinToString(" ")
+
+        pvDemoJob = viewModelScope.launch {
+            // Brief initial anchor on the starting position if different from current board (e.g. Missed Best Line)
+            if (startPos.toFen() != _uiState.value.currentPosition.toFen()) {
+                _uiState.update {
+                    it.copy(
+                        engineLineDemo = EngineLineDemoState(
+                            label = label,
+                            pvSanLine = pvSanLine,
+                            position = startPos,
+                            lastMove = null,
+                            stepIndex = 0,
+                            totalSteps = steps.size
+                        )
+                    )
+                }
+                delay(420L)
+            }
+
+            var prevPos = startPos
+            for ((idx, pair) in steps.withIndex()) {
+                val (mv, nextPos) = pair
+                val st = nextPos.evaluateGameStatus()
+                soundPlayer.play(resolveSoundEffect(prevPos, mv, nextPos, st))
+                _uiState.update {
+                    it.copy(
+                        engineLineDemo = EngineLineDemoState(
+                            label = label,
+                            pvSanLine = pvSanLine,
+                            position = nextPos,
+                            lastMove = mv,
+                            stepIndex = idx + 1,
+                            totalSteps = steps.size
+                        )
+                    )
+                }
+                prevPos = nextPos
+                if (idx < steps.lastIndex) {
+                    delay(780L)
+                }
+            }
+        }
     }
 
     fun tryUserMove(fromSq: Int, toSq: Int): Boolean {
+        if (_uiState.value.engineLineDemo != null) {
+            stopEngineLineDemo()
+            return false
+        }
         val state = _uiState.value
         val pos = state.currentPosition
         val matching = pos.legalMoves().filter { it.from == fromSq && it.to == toSq }
@@ -871,6 +1347,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun commitMove(move: ChessMove) {
+        stopEngineLineDemo()
         stopAutoPlay()
         fullReviewJob?.cancel()
         backfillJob?.cancel()
@@ -943,7 +1420,8 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 lastDisplayedMateWhite = cachedAfter?.mateWhite,
                 isFullReviewRunning = false,
                 reviewTotalPlies = updatedMoves.size,
-                pendingPromotion = null
+                pendingPromotion = null,
+                isCurrentGameSaved = if (followsExistingLine) it.isCurrentGameSaved else false
             )
         }
 
@@ -1446,6 +1924,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun cancelBackgroundJobs() {
+        stopEngineLineDemo()
         stopAutoPlay()
         fullReviewJob?.cancel()
         backfillJob?.cancel()

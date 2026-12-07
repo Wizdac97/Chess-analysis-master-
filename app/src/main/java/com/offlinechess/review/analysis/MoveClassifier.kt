@@ -133,7 +133,9 @@ object MoveClassifier {
                 bestMoveUci = bestUci,
                 bestMoveSan = bestSan,
                 explanation = bookReason,
-                moveAccuracy = 100.0
+                moveAccuracy = 100.0,
+                bestPvUci = evalBefore?.topLine?.pvUci.orEmpty(),
+                refutationPvUci = evalAfter?.topLine?.pvUci.orEmpty()
             )
         }
 
@@ -232,7 +234,9 @@ object MoveClassifier {
             bestMoveUci = bestUci,
             bestMoveSan = bestSan,
             explanation = explanation,
-            moveAccuracy = moveAccuracy
+            moveAccuracy = moveAccuracy,
+            bestPvUci = evalBefore?.topLine?.pvUci.orEmpty(),
+            refutationPvUci = evalAfter?.topLine?.pvUci.orEmpty()
         )
     }
 

@@ -5,23 +5,17 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Knight base + concentric halo cutout around (64,37) so Brilliant badge sits cleanly with transparent gap & eye cutout -->
+    <!-- Sculpted Royal Staunton Knight silhouette with plinth separation & eye cutout -->
     <path
         android:fillColor="#FFFFFF"
         android:fillType="evenOdd"
         android:pathData="
-            M29.5,81 h41 l-1.1,-5.0 h-38.8 z
-            M31.2,72.4 h37.6 c1.2,-7.6 1.2,-15.8 -0.5,-23.6 a12.6,12.6 0,0 1,-12.5,-21.4 c-1.5,-0.9 -3.2,-1.6 -5.0,-2.0 l-2.6,-6.0 l-5.2,6.6 c-5.5,2.1 -11.2,7.4 -14.4,13.2 c-1.6,2.8 -0.8,6.4 2.2,7.4 l7.0,0.4 l8.8,-4.8 c-3.2,7.4 -12.0,12.4 -14.5,25.4 z
-            M37.2,40.4 a2.1,1.7 -20 1 0 3.9,-1.2 a2.1,1.7 -20 1 0 -3.9,1.2 z" />
+            M31.6,75.0 h40.8 l1.1,5.6 h-43.0 z
+            M34.9,68.4 C32.8,69.8 31.6,71.2 31.2,72.8 h41.6 C72.4,71.2 70.8,69.6 67.3,68.3 C71.4,58.1 72.4,45.8 67.3,36.9 C63.7,30.6 57.5,28.1 50.3,28.3 L46.4,24.3 C44.7,26.7 43.8,29.4 43.8,31.6 C39.4,34.2 35.3,39.1 31.4,44.4 C29.1,47.4 29.3,50.9 32.0,52.6 C33.9,53.8 36.3,53.6 38.5,52.3 C41.8,50.5 45.4,48.0 49.3,47.3 C47.9,53.3 42.1,57.7 37.8,63.0 C35.6,65.7 34.9,67.4 34.9,68.4 Z
+            M40.3,39.2 a1.9,1.4 -22 1 0 3.5,-1.1 a1.9,1.4 -22 1 0 -3.5,1.1 z" />
 
-    <!-- Monochrome Brilliant (!!) Medallion with evenOdd cutout exclamation marks -->
+    <!-- Jewel-Cut Four-Point Diamond Star Emblem cleanly separated from mane -->
     <path
         android:fillColor="#FFFFFF"
-        android:fillType="evenOdd"
-        android:pathData="
-            M64,37 m-10.5,0 a10.5,10.5 0,1 1,21 0 a10.5,10.5 0,1 1,-21 0
-            M60.2,30.5 h2.9 l-0.8,8.5 h-2.3 z
-            M59.8,41.6 a1.4,1.4 0,1 1,2.8 0 a1.4,1.4 0,1 1,-2.8 0 z
-            M65.3,30.5 h2.9 l-0.8,8.5 h-2.3 z
-            M64.9,41.6 a1.4,1.4 0,1 1,2.8 0 a1.4,1.4 0,1 1,-2.8 0 z" />
+        android:pathData="M72.4,25.6 C72.8,29.6 74.8,31.6 78.8,32.0 C74.8,32.4 72.8,34.4 72.4,38.4 C72.0,34.4 70.0,32.4 66.0,32.0 C70.0,31.6 72.0,29.6 72.4,25.6 Z" />
 </vector>

@@ -114,9 +114,14 @@ class StockfishEngine(private val context: Context) {
         minStreamDepth: Int = 6
     ): Flow<PositionEvaluation> = flow {
         val binary = locateBinary() ?: return@flow
-        val position = ChessPosition.fromFen(fen)
+        val validated = StockfishUciGuard.sanitizeAndValidateFen(fen) ?: return@flow
+        val safeFen = validated.canonicalFen
+        val position = validated.position
         val sideToMove = position.sideToMove
         val legalUcis = position.legalMoves().mapTo(HashSet()) { it.toUci() }
+        val safeDepth = targetDepth.coerceIn(1, 30)
+        val safeMultiPv = multiPv.coerceIn(1, minOf(5, legalUcis.size.coerceAtLeast(1)))
+        val safeMoveTimeMs = moveTimeMs.coerceIn(0L, 30_000L)
 
         if (legalUcis.isEmpty()) {
             emit(
@@ -136,7 +141,7 @@ class StockfishEngine(private val context: Context) {
 
         mutex.withLock {
             ensureStartedLocked(binary)
-            setMultiPvLocked(multiPv)
+            setMultiPvLocked(safeMultiPv)
 
             val handle = SearchHandle(searchSequence.incrementAndGet())
             activeSearch = handle
@@ -153,11 +158,11 @@ class StockfishEngine(private val context: Context) {
             var sawForeignOutput = false
 
             try {
-                sendCommandLocked("position fen $fen")
-                val goCmd = if (moveTimeMs > 0L) {
-                    "go depth $targetDepth movetime $moveTimeMs"
+                sendCommandLocked("position fen $safeFen")
+                val goCmd = if (safeMoveTimeMs > 0L) {
+                    "go depth $safeDepth movetime $safeMoveTimeMs"
                 } else {
-                    "go depth $targetDepth"
+                    "go depth $safeDepth"
                 }
                 awaitingBestMove = true
                 sendCommandLocked(goCmd)
@@ -254,9 +259,14 @@ class StockfishEngine(private val context: Context) {
         multiPv: Int = 2
     ): PositionEvaluation? = withContext(Dispatchers.IO) {
         val binary = locateBinary() ?: return@withContext null
-        val position = ChessPosition.fromFen(fen)
+        val validated = StockfishUciGuard.sanitizeAndValidateFen(fen) ?: return@withContext null
+        val safeFen = validated.canonicalFen
+        val position = validated.position
         val sideToMove = position.sideToMove
         val legalUcis = position.legalMoves().mapTo(HashSet()) { it.toUci() }
+        val safeDepth = targetDepth.coerceIn(1, 30)
+        val safeMultiPv = multiPv.coerceIn(1, minOf(5, legalUcis.size.coerceAtLeast(1)))
+        val safeMoveTimeMs = moveTimeMs.coerceIn(0L, 30_000L)
 
         if (legalUcis.isEmpty()) {
             return@withContext PositionEvaluation(
@@ -274,7 +284,7 @@ class StockfishEngine(private val context: Context) {
         mutex.withLock {
             for (attempt in 0..1) {
                 ensureStartedLocked(binary)
-                setMultiPvLocked(multiPv)
+                setMultiPvLocked(safeMultiPv)
 
                 val handle = SearchHandle(searchSequence.incrementAndGet())
                 activeSearch = handle
@@ -291,11 +301,11 @@ class StockfishEngine(private val context: Context) {
                 var sawForeignOutput = false
 
                 try {
-                    sendCommandLocked("position fen $fen")
-                    val goCmd = if (moveTimeMs > 0L) {
-                        "go depth $targetDepth movetime $moveTimeMs"
+                    sendCommandLocked("position fen $safeFen")
+                    val goCmd = if (safeMoveTimeMs > 0L) {
+                        "go depth $safeDepth movetime $safeMoveTimeMs"
                     } else {
-                        "go depth $targetDepth"
+                        "go depth $safeDepth"
                     }
                     awaitingBestMove = true
                     sendCommandLocked(goCmd)
@@ -502,9 +512,10 @@ class StockfishEngine(private val context: Context) {
     }
 
     private fun sendCommandLocked(cmd: String) {
+        val safeCmd = StockfishUciGuard.sanitizeUciCommand(cmd) ?: return
         synchronized(writeLock) {
             val w = writer ?: return
-            w.write(cmd)
+            w.write(safeCmd)
             w.newLine()
             w.flush()
         }

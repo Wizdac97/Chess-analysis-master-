@@ -67,7 +67,9 @@ fun GameReportScreen(
     onStartReview: () -> Unit,
     onJumpToMove: (Int) -> Unit,
     onOpenGames: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenAppearance: (() -> Unit)? = null,
+    onSaveGame: (() -> Unit)? = null
 ) {
     val sortedResults = state.evaluationsByPly.values.sortedBy { it.ply }
     val summary: GameReviewSummary? = state.reviewSummary
@@ -85,7 +87,11 @@ fun GameReportScreen(
             title = "Game Review",
             onBack = onBackToBoard,
             onOpenGames = onOpenGames,
-            onOpenSettings = onOpenSettings
+            onOpenSettings = onOpenSettings,
+            onOpenAppearance = onOpenAppearance,
+            showSaveAction = state.canSaveCurrentGame && onSaveGame != null,
+            isSaved = state.isCurrentGameSaved,
+            onSaveGame = onSaveGame
         )
 
         // Main Scrollable Report Content
@@ -187,6 +193,7 @@ fun GameReportScreen(
                         name = state.whitePlayer,
                         isWhite = true,
                         highlighted = whiteHighlight,
+                        pieceSet = state.pieceSet,
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -194,6 +201,7 @@ fun GameReportScreen(
                         name = state.blackPlayer,
                         isWhite = false,
                         highlighted = blackHighlight,
+                        pieceSet = state.pieceSet,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -441,6 +449,7 @@ private fun PlayerAvatarColumn(
     name: String,
     isWhite: Boolean,
     highlighted: Boolean,
+    pieceSet: PieceSet = PieceSet.DEFAULT,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -461,10 +470,10 @@ private fun PlayerAvatarColumn(
             modifier = Modifier
                 .size(72.dp)
                 .clip(ChessDesignTokens.ButtonShape)
-                .background(if (isWhite) Color(0xFFEAE7DF) else ChessDesignTokens.SurfaceElevated)
+                .background(if (isWhite) Color(0xFF332F2A) else ChessDesignTokens.SurfaceElevated)
                 .border(
-                    width = if (highlighted) 3.dp else 1.dp,
-                    color = if (highlighted) ChessDesignTokens.AccentGreen else ChessDesignTokens.BorderSubtle,
+                    width = if (highlighted) 2.5.dp else 1.dp,
+                    color = if (highlighted) ChessDesignTokens.AccentGold else ChessDesignTokens.BorderSubtle,
                     shape = ChessDesignTokens.ButtonShape
                 )
         ) {
@@ -472,10 +481,11 @@ private fun PlayerAvatarColumn(
                 drawPiece(
                     piece = Piece(
                         color = if (isWhite) PieceColor.WHITE else PieceColor.BLACK,
-                        type = PieceType.PAWN
+                        type = PieceType.KING
                     ),
                     topLeft = Offset.Zero,
-                    squareSize = size.minDimension
+                    squareSize = size.minDimension,
+                    pieceSet = pieceSet
                 )
             }
         }

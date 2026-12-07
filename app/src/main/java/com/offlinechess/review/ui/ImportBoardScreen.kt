@@ -92,7 +92,7 @@ fun ImportBoardScreen(
     onToggleOrientation: () -> Unit,
     onToggleSideToMove: () -> Unit,
     onToggleCastling: (CastlingFlag) -> Unit,
-    onAnalyzePosition: () -> Unit
+    onAnalyzePosition: (saveToLibrary: Boolean, customTitle: String) -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -482,11 +482,13 @@ private fun VerifyPositionStep(
     onToggleOrientation: () -> Unit,
     onToggleSideToMove: () -> Unit,
     onToggleCastling: (CastlingFlag) -> Unit,
-    onAnalyzePosition: () -> Unit
+    onAnalyzePosition: (saveToLibrary: Boolean, customTitle: String) -> Unit
 ) {
     val haptics = rememberChessHaptics()
     val availCastling = session.availableCastling()
     val confidencePct = (session.meanPieceConfidence * 100f).roundToInt().coerceIn(0, 99)
+    var saveToLibrary by remember { mutableStateOf(false) }
+    var customTitle by remember { mutableStateOf("") }
 
     Column(modifier = Modifier.fillMaxSize()) {
         ScanHeaderBar(
@@ -736,16 +738,23 @@ private fun VerifyPositionStep(
             }
         }
 
-        // Bottom Sticky "Analyze Position" CTA
-        Box(
+        // Bottom Sticky "Save & Analyze Position" Controls
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .background(ChessDesignTokens.BgApp)
                 .border(0.5.dp, ChessDesignTokens.BorderSubtle.copy(alpha = 0.65f))
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
+            SaveToLibraryToggleRow(
+                checked = saveToLibrary,
+                onToggle = { saveToLibrary = !saveToLibrary },
+                customTitle = customTitle,
+                onTitleChange = { customTitle = it }
+            )
             TactileBevelButton(
-                onClick = onAnalyzePosition,
+                onClick = { onAnalyzePosition(saveToLibrary, customTitle) },
                 enabled = session.validation.isValid,
                 isPrimary = true,
                 height = 48.dp,
@@ -753,7 +762,7 @@ private fun VerifyPositionStep(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Analyze Position",
+                    text = if (saveToLibrary) "Save & Analyze Position" else "Analyze Position",
                     color = ChessDesignTokens.TextWhite,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 16.sp

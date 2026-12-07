@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.OfflineChessReview" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#262522</item>
-        <item name="android:navigationBarColor">#262522</item>
-        <item name="android:windowBackground">#262522</item>
+        <item name="android:statusBarColor">#191816</item>
+        <item name="android:navigationBarColor">#191816</item>
+        <item name="android:windowBackground">#191816</item>
     </style>
 </resources>

@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -38,55 +39,61 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Centralized Chess.com-inspired dark-mode design system tokens, shapes, typography,
+ * Centralized luxury Obsidian-Atelier dark-mode design system tokens, shapes, typography,
  * motion timings, and reusable tactile button/haptic primitives.
  */
 object ChessDesignTokens {
-    // Surface Hierarchy
-    val BgApp = Color(0xFF262522)
-    val SurfaceElevated = Color(0xFF302E2B)
-    val SurfaceRecessed = Color(0xFF21201D)
-    val SurfaceHover = Color(0xFF393733)
-    val BorderSubtle = Color(0xFF3D3B38)
+    // Surface Hierarchy (deep obsidian-walnut canvas that showcases tactile boards & pieces)
+    val BgApp = Color(0xFF191816)
+    val SurfaceElevated = Color(0xFF24221F)
+    val SurfaceRecessed = Color(0xFF131210)
+    val SurfaceHover = Color(0xFF2F2C28)
+    val BorderSubtle = Color(0xFF36322D)
+
+    // Luxury Burnished Gold & Metallic Accents
+    val AccentGold = Color(0xFFD9B668)
+    val AccentGoldHighlight = Color(0xFFF3DA9B)
+    val AccentGoldDeep = Color(0xFF8C6B29)
+    val BorderGold = Color(0x66D9B668)
 
     // Brand & Semantic Accents
-    val AccentGreen = Color(0xFF81B64C)
-    val AccentGreenHighlight = Color(0xFF9AC76B)
-    val AccentGreenBevel = Color(0xFF5D8736)
-    val AccentGreenDisabled = Color(0xFF4F6934)
-    val AccentGreenDisabledBevel = Color(0xFF3A4D27)
+    val AccentGreen = Color(0xFF7CB342)
+    val AccentGreenHighlight = Color(0xFF9AC966)
+    val AccentGreenBevel = Color(0xFF547C2C)
+    val AccentGreenDisabled = Color(0xFF475D31)
+    val AccentGreenDisabledBevel = Color(0xFF334422)
 
-    val SecondaryButtonBg = Color(0xFF3D3B38)
-    val SecondaryButtonBevel = Color(0xFF2B2926)
-    val SecondaryButtonText = Color(0xFFD9D8D6)
+    val SecondaryButtonBg = Color(0xFF2E2B27)
+    val SecondaryButtonBevel = Color(0xFF1E1C19)
+    val SecondaryButtonText = Color(0xFFE2DFD8)
 
     // Typography Colors
     val TextWhite = Color(0xFFFFFFFF)
-    val TextPrimary = Color(0xFFF2F2F2)
-    val TextSecondary = Color(0xFF9E9C99)
-    val TextMuted = Color(0xFF77746F)
-    val CoachBubbleBg = Color(0xFFFFFFFF)
-    val CoachBubbleText = Color(0xFF262522)
-    val CoachBubbleBody = Color(0xFF34322E)
+    val TextPrimary = Color(0xFFF5F3EE)
+    val TextSecondary = Color(0xFFA7A299)
+    val TextMuted = Color(0xFF78736B)
+    val CoachBubbleBg = Color(0xFFFAF8F4)
+    val CoachBubbleText = Color(0xFF1F1D1A)
+    val CoachBubbleBody = Color(0xFF2E2B27)
 
     // Chessboard Colors & Overlays
-    val BoardLightDefault = Color(0xFFEEEED2)
-    val BoardDarkDefault = Color(0xFF769656)
-    val BoardLastMoveHighlight = Color(0xFFF5F682)
-    val BoardSelectedHighlight = Color(0xFFECEE5A)
-    val BoardLegalHint = Color(0x24000000) // rgba(0, 0, 0, 0.14)
+    val BoardLightDefault = Color(0xFFE6C99C)
+    val BoardDarkDefault = Color(0xFF8A5A36)
+    val BoardLastMoveHighlight = Color(0xFFE9C454)
+    val BoardSelectedHighlight = Color(0xFFF1D46B)
+    val BoardLegalHint = Color(0x28000000)
     val KingCheckGlow = Color(0xFFEB3B2E)
 
     // Eval & Game Status
-    val EvalWhiteBar = Color(0xFFFFFFFF)
-    val EvalDarkBar = Color(0xFF3E3C38)
+    val EvalWhiteBar = Color(0xFFF4F1EA)
+    val EvalDarkBar = Color(0xFF2C2A26)
     val StatusEndRed = Color(0xFFCA3431)
 
     // Shapes
-    val ButtonShape = RoundedCornerShape(8.dp)
+    val ButtonShape = RoundedCornerShape(9.dp)
     val ChipShape = RoundedCornerShape(8.dp)
-    val CardShape = RoundedCornerShape(12.dp)
-    val BoardContainerShape = RoundedCornerShape(5.dp)
+    val CardShape = RoundedCornerShape(13.dp)
+    val BoardContainerShape = RoundedCornerShape(6.dp)
 
     // Grid Spacing
     val Space4 = 4.dp
@@ -96,9 +103,9 @@ object ChessDesignTokens {
 
     // Motion Constants
     const val PIECE_SLIDE_MS = 165
-    const val EVAL_BAR_MS = 240
-    const val DRAG_LIFT_SCALE = 1.20f
-    const val DRAG_THUMB_LIFT_FRACTION = 0.24f
+    const val EVAL_BAR_MS = 260
+    const val DRAG_LIFT_SCALE = 1.22f
+    const val DRAG_THUMB_LIFT_FRACTION = 0.26f
 
     // Tabular Numeral Text Style (prevents jitter on scores, clocks, counts, move numbers)
     val TabularStyle = TextStyle(
@@ -107,17 +114,26 @@ object ChessDesignTokens {
     )
 }
 
+/** Global haptics enable toggle controlled from Board & Style Studio. */
+object ChessHapticsConfig {
+    @Volatile
+    var isEnabled: Boolean = true
+}
+
 @Immutable
 class ChessHaptics(private val view: View) {
     fun tap() {
+        if (!ChessHapticsConfig.isEnabled) return
         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     }
 
     fun move() {
+        if (!ChessHapticsConfig.isEnabled) return
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
     fun capture() {
+        if (!ChessHapticsConfig.isEnabled) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
         } else {
@@ -126,6 +142,7 @@ class ChessHaptics(private val view: View) {
     }
 
     fun checkOrEnd() {
+        if (!ChessHapticsConfig.isEnabled) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -136,6 +153,7 @@ class ChessHaptics(private val view: View) {
     }
 
     fun illegal() {
+        if (!ChessHapticsConfig.isEnabled) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             view.performHapticFeedback(HapticFeedbackConstants.REJECT)
         } else {
@@ -218,7 +236,13 @@ fun TactileBevelButton(
                 .clip(shape)
                 .background(lipColor)
         )
-        // Top interactive face that pushes down onto the lip
+        // Top interactive face with subtle machined-light vertical sheen that pushes down onto the lip
+        val faceBrush = Brush.verticalGradient(
+            colors = listOf(
+                if (enabled && isPrimary) ChessDesignTokens.AccentGreenHighlight.copy(alpha = 0.96f) else faceColor,
+                faceColor
+            )
+        )
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -226,8 +250,16 @@ fun TactileBevelButton(
                 .height(height - bevelDepth)
                 .offset(y = pressOffset)
                 .clip(shape)
-                .background(faceColor)
-                .then(if (borderStroke != null) Modifier.border(borderStroke, shape) else Modifier)
+                .background(faceBrush)
+                .then(
+                    if (borderStroke != null) {
+                        Modifier.border(borderStroke, shape)
+                    } else if (enabled && isPrimary) {
+                        Modifier.border(0.75.dp, Color.White.copy(alpha = 0.18f), shape)
+                    } else {
+                        Modifier
+                    }
+                )
                 .padding(contentPadding),
             content = content
         )

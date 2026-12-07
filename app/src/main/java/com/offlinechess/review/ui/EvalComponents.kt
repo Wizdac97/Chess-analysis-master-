@@ -1,9 +1,16 @@
 package com.offlinechess.review.ui
 
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Paint
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -34,16 +42,20 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -55,9 +67,14 @@ import com.offlinechess.review.analysis.MoveEvaluationResult
 import com.offlinechess.review.chess.ChessPosition
 import com.offlinechess.review.chess.PieceColor
 import com.offlinechess.review.engine.PositionEvaluation
+import com.offlinechess.review.ui.render.AndroidRenderSurface
+import com.offlinechess.review.ui.render.CoachAvatarArtwork
+import com.offlinechess.review.ui.render.CoachMood
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.launch
 
 /**
  * Edge-to-edge Chess.com-style vertical evaluation bar.
@@ -150,8 +167,11 @@ fun MoveCoachBanner(
     liveEval: PositionEvaluation?,
     position: ChessPosition,
     onPlayBestMove: ((uci: String) -> Unit)? = null,
+    onShowRecommendedLine: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val mood = moodForClassification(moveEval?.classification)
+
     Row(
         verticalAlignment = Alignment.Bottom,
         modifier = modifier
@@ -159,15 +179,17 @@ fun MoveCoachBanner(
             .padding(horizontal = 10.dp)
     ) {
         ChessCoachAvatar(
+            mood = mood,
+            reactionKey = "${currentPly}_${moveEval?.classification?.name ?: "NONE"}",
             modifier = Modifier
-                .size(width = 72.dp, height = 82.dp)
+                .size(width = 74.dp, height = 84.dp)
         )
 
         // Small speech pointer triangle connecting avatar to white bubble
         Canvas(
             modifier = Modifier
                 .size(width = 10.dp, height = 18.dp)
-                .offset(y = (-22).dp)
+                .offset(y = (-24).dp)
         ) {
             val pointer = Path().apply {
                 moveTo(size.width, 0f)
@@ -175,7 +197,7 @@ fun MoveCoachBanner(
                 lineTo(size.width, size.height)
                 close()
             }
-            drawPath(pointer, color = Color(0xFFFFFFFF))
+            drawPath(pointer, color = ChessDesignTokens.CoachBubbleBg)
         }
 
         Surface(
@@ -287,10 +309,23 @@ fun MoveCoachBanner(
                             Surface(
                                 color = Color(0xFFF1F5EC),
                                 shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.border(1.dp, Color(0xFFC8DDB3), RoundedCornerShape(6.dp))
+                                modifier = Modifier
+                                    .border(1.dp, Color(0xFFC8DDB3), RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .then(
+                                        if (onShowRecommendedLine != null) {
+                                            Modifier.clickable(onClick = onShowRecommendedLine)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
                             ) {
                                 Text(
-                                    text = "Best was ${moveEval!!.bestMoveSan}",
+                                    text = if (onShowRecommendedLine != null) {
+                                        "Best was ${moveEval!!.bestMoveSan} • Show →"
+                                    } else {
+                                        "Best was ${moveEval!!.bestMoveSan}"
+                                    },
                                     color = Color(0xFF477220),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -323,118 +358,126 @@ fun MoveCoachBanner(
     }
 }
 
+private object CoachAvatarBitmapCache {
+    private val cache = ConcurrentHashMap<CoachMood, ImageBitmap>()
+
+    fun getPortrait(mood: CoachMood): ImageBitmap {
+        return cache.getOrPut(mood) {
+            val w = 240
+            val h = 274
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = AndroidCanvas(bmp)
+            val surface = AndroidRenderSurface(canvas)
+            surface.scale(w / CoachAvatarArtwork.VIEW_W, h / CoachAvatarArtwork.VIEW_H)
+            CoachAvatarArtwork.drawPortrait(surface, mood)
+            bmp.asImageBitmap()
+        }
+    }
+}
+
+private fun moodForClassification(classification: MoveClassification?): CoachMood = when (classification) {
+    MoveClassification.BRILLIANT,
+    MoveClassification.GREAT -> CoachMood.EXCITED
+    MoveClassification.BEST,
+    MoveClassification.EXCELLENT,
+    MoveClassification.GOOD,
+    MoveClassification.BOOK -> CoachMood.CONFIDENT
+    MoveClassification.INACCURACY,
+    MoveClassification.MISTAKE,
+    MoveClassification.MISS -> CoachMood.SKEPTICAL
+    MoveClassification.BLUNDER -> CoachMood.SHOCKED
+    null -> CoachMood.NEUTRAL
+}
+
 /**
- * Custom vector Chess Coach illustration matching the bearded coach with glasses & crimson hoodie.
+ * Modern editorial vector Chess Coach portrait inspired by Levy Rozman (GothamChess),
+ * featuring dynamic mood expressions and lightweight physics micro-animations when
+ * stepping through Game Review moves.
  */
 @Composable
-fun ChessCoachAvatar(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
+fun ChessCoachAvatar(
+    modifier: Modifier = Modifier,
+    mood: CoachMood = CoachMood.NEUTRAL,
+    reactionKey: Any? = mood
+) {
+    val bounceY = remember { Animatable(0f) }
+    val scalePop = remember { Animatable(1f) }
+    val tiltDeg = remember { Animatable(0f) }
 
-        // Shoulders / hoodie
-        val hoodie = Path().apply {
-            moveTo(w * 0.08f, h)
-            quadraticBezierTo(w * 0.14f, h * 0.72f, w * 0.50f, h * 0.70f)
-            quadraticBezierTo(w * 0.86f, h * 0.72f, w * 0.92f, h)
-            close()
+    LaunchedEffect(reactionKey, mood) {
+        val targetTilt = when (mood) {
+            CoachMood.SKEPTICAL -> -3.2f
+            CoachMood.CONFIDENT -> 1.8f
+            CoachMood.EXCITED -> 2.4f
+            else -> 0f
         }
-        drawPath(hoodie, color = Color(0xFF8E2428))
-
-        // Hoodie collar shadow
-        val vNeck = Path().apply {
-            moveTo(w * 0.34f, h * 0.72f)
-            lineTo(w * 0.50f, h * 0.88f)
-            lineTo(w * 0.66f, h * 0.72f)
-            close()
+        launch {
+            val kickY = when (mood) {
+                CoachMood.EXCITED -> -7.5f
+                CoachMood.SHOCKED -> -4.5f
+                else -> -3.5f
+            }
+            bounceY.snapTo(kickY)
+            bounceY.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    stiffness = Spring.StiffnessMediumLow,
+                    dampingRatio = 0.52f
+                )
+            )
         }
-        drawPath(vNeck, color = Color(0xFF5D1418))
-
-        // Neck
-        drawRoundRect(
-            color = Color(0xFFE5B396),
-            topLeft = Offset(w * 0.40f, h * 0.58f),
-            size = Size(w * 0.20f, h * 0.19f),
-            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f)
-        )
-
-        // Ears
-        drawCircle(color = Color(0xFFDFAA8B), radius = w * 0.075f, center = Offset(w * 0.24f, h * 0.41f))
-        drawCircle(color = Color(0xFFDFAA8B), radius = w * 0.075f, center = Offset(w * 0.76f, h * 0.41f))
-
-        // Hair back/top
-        drawOval(
-            color = Color(0xFF3E2920),
-            topLeft = Offset(w * 0.23f, h * 0.10f),
-            size = Size(w * 0.54f, h * 0.36f)
-        )
-
-        // Face
-        drawRoundRect(
-            color = Color(0xFFF3C7AE),
-            topLeft = Offset(w * 0.26f, h * 0.22f),
-            size = Size(w * 0.48f, h * 0.42f),
-            cornerRadius = CornerRadius(w * 0.22f, w * 0.22f)
-        )
-
-        // Swept hair tuft on forehead
-        val hairTop = Path().apply {
-            moveTo(w * 0.25f, h * 0.33f)
-            cubicTo(w * 0.25f, h * 0.14f, w * 0.75f, h * 0.10f, w * 0.75f, h * 0.32f)
-            quadraticBezierTo(w * 0.62f, h * 0.23f, w * 0.50f, h * 0.24f)
-            quadraticBezierTo(w * 0.34f, h * 0.24f, w * 0.25f, h * 0.33f)
-            close()
+        launch {
+            val pop = when (mood) {
+                CoachMood.EXCITED -> 1.07f
+                CoachMood.SHOCKED -> 1.05f
+                else -> 1.03f
+            }
+            scalePop.snapTo(pop)
+            scalePop.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    stiffness = Spring.StiffnessMedium,
+                    dampingRatio = 0.62f
+                )
+            )
         }
-        drawPath(hairTop, color = Color(0xFF472F24))
-
-        // Beard & goatee
-        val beard = Path().apply {
-            moveTo(w * 0.28f, h * 0.48f)
-            quadraticBezierTo(w * 0.31f, h * 0.66f, w * 0.50f, h * 0.67f)
-            quadraticBezierTo(w * 0.69f, h * 0.66f, w * 0.72f, h * 0.48f)
-            quadraticBezierTo(w * 0.63f, h * 0.55f, w * 0.50f, h * 0.53f)
-            quadraticBezierTo(w * 0.37f, h * 0.55f, w * 0.28f, h * 0.48f)
-            close()
+        launch {
+            if (mood == CoachMood.SHOCKED) {
+                // Quick exasperated micro head-shake on Blunder
+                tiltDeg.snapTo(-4.8f)
+                tiltDeg.animateTo(3.6f, tween(durationMillis = 75))
+                tiltDeg.animateTo(-2.2f, tween(durationMillis = 75))
+                tiltDeg.animateTo(0f, spring(stiffness = 460f, dampingRatio = 0.58f))
+            } else {
+                tiltDeg.animateTo(
+                    targetValue = targetTilt,
+                    animationSpec = spring(stiffness = 380f, dampingRatio = 0.68f)
+                )
+            }
         }
-        drawPath(beard, color = Color(0xFF4E3429))
+    }
 
-        // Friendly smile inside beard
-        drawArc(
-            color = Color(0xFFFFFFFF),
-            startAngle = 15f,
-            sweepAngle = 150f,
-            useCenter = false,
-            topLeft = Offset(w * 0.41f, h * 0.52f),
-            size = Size(w * 0.18f, h * 0.08f),
-            style = Stroke(width = w * 0.032f, cap = StrokeCap.Round)
-        )
-
-        // Eyes
-        drawCircle(color = Color(0xFF28201C), radius = w * 0.03f, center = Offset(w * 0.39f, h * 0.39f))
-        drawCircle(color = Color(0xFF28201C), radius = w * 0.03f, center = Offset(w * 0.61f, h * 0.39f))
-
-        // Crisp white-rimmed glasses matching Chess.com coach
-        val frameStroke = Stroke(width = w * 0.028f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        drawRoundRect(
-            color = Color(0xFFFFFFFF),
-            topLeft = Offset(w * 0.29f, h * 0.33f),
-            size = Size(w * 0.19f, h * 0.13f),
-            cornerRadius = CornerRadius(w * 0.04f, w * 0.04f),
-            style = frameStroke
-        )
-        drawRoundRect(
-            color = Color(0xFFFFFFFF),
-            topLeft = Offset(w * 0.52f, h * 0.33f),
-            size = Size(w * 0.19f, h * 0.13f),
-            cornerRadius = CornerRadius(w * 0.04f, w * 0.04f),
-            style = frameStroke
-        )
-        drawLine(
-            color = Color(0xFFFFFFFF),
-            start = Offset(w * 0.48f, h * 0.38f),
-            end = Offset(w * 0.52f, h * 0.38f),
-            strokeWidth = w * 0.025f
-        )
+    Box(
+        contentAlignment = Alignment.BottomCenter,
+        modifier = modifier.graphicsLayer {
+            translationY = bounceY.value
+            scaleX = scalePop.value
+            scaleY = scalePop.value
+            rotationZ = tiltDeg.value
+        }
+    ) {
+        Crossfade(
+            targetState = mood,
+            animationSpec = tween(durationMillis = 170)
+        ) { targetMood ->
+            val bitmap = remember(targetMood) { CoachAvatarBitmapCache.getPortrait(targetMood) }
+            Image(
+                bitmap = bitmap,
+                contentDescription = "Chess Coach",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 
