@@ -1,0 +1,242 @@
+name: Play Store & GitHub Release Pipeline
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Release version name (e.g. 1.1.0)"
+        required: true
+        default: "1.1.0"
+      version_code:
+        description: "Play Store integer versionCode (must strictly increase)"
+        required: true
+        default: "10"
+
+permissions:
+  contents: write
+
+env:
+  STOCKFISH_TAG: sf_19
+  STOCKFISH_COMMIT: edb0d9db6731067ec50ce619ff372b463bc4dd5d
+  SF_ARM64_FILE: stockfish-android-arm64-universal.tar.gz
+  SF_ARM64_SHA256: ebb24051aa4a222b4daaf049b882ecf1163d370c128fe02316602643f4d5e426
+  SF_ARMV7_FILE: stockfish-android-armv7-neon.tar.gz
+  SF_ARMV7_SHA256: 47c34963f1cdf4a6af34c1b5294f7a4e2679b3eb52698c324855af2c6486024b
+
+jobs:
+  release:
+    name: Build Signed AAB + ABI APKs & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version metadata
+        id: version
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            VERSION_NAME="${{ inputs.version_name }}"
+            VERSION_CODE="${{ inputs.version_code }}"
+            TAG_NAME="v${VERSION_NAME#v}"
+          else
+            TAG_NAME="${GITHUB_REF_NAME}"
+            VERSION_NAME="${TAG_NAME#v}"
+            # Compute deterministic monotonically increasing versionCode from semantic version (major*10000 + minor*100 + patch)
+            IFS='.' read -r MAJ MIN PAT <<< "${VERSION_NAME%%-*}"
+            MAJ=${MAJ:-1}; MIN=${MIN:-0}; PAT=${PAT:-0}
+            VERSION_CODE=$(( MAJ * 10000 + MIN * 100 + PAT ))
+          fi
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release: tag=${TAG_NAME} versionName=${VERSION_NAME} versionCode=${VERSION_CODE}"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Download & verify official Stockfish Android binaries (GPLv3)
+        shell: bash
+        run: |
+          mkdir -p engines
+          BASE_URL="https://github.com/official-stockfish/Stockfish/releases/download/${STOCKFISH_TAG}"
+
+          curl -fsSL "${BASE_URL}/${SF_ARM64_FILE}" -o "engines/${SF_ARM64_FILE}"
+          echo "${SF_ARM64_SHA256}  engines/${SF_ARM64_FILE}" | sha256sum -c -
+
+          curl -fsSL "${BASE_URL}/${SF_ARMV7_FILE}" -o "engines/${SF_ARMV7_FILE}"
+          echo "${SF_ARMV7_SHA256}  engines/${SF_ARMV7_FILE}" | sha256sum -c -
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Stage Stockfish ELF binaries & audit 16 KB page alignment
+        id: elf_audit
+        shell: bash
+        run: |
+          ./gradlew prepareStockfishEngine -PSTRICT_STOCKFISH=true --stacktrace
+          ALIGN_REPORT=""
+          for so in app/build/generated/stockfishJniLibs/*/libstockfish.so; do
+            echo "=== Auditing ${so} ==="
+            readelf -h "$so" | grep -E "Class:|Machine:|Type:"
+            LOAD_ALIGNS=$(readelf -l "$so" | awk '/LOAD/{print $NF}' | sort -u | tr '\n' ' ')
+            echo "LOAD segment alignments: ${LOAD_ALIGNS}"
+            ALIGN_REPORT="${ALIGN_REPORT}- \`${so#app/build/generated/stockfishJniLibs/}\`: ELF LOAD align \`${LOAD_ALIGNS}\`\n"
+          done
+          {
+            echo "report<<EOF"
+            echo -e "$ALIGN_REPORT"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Configure release signing
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            echo "$KEYSTORE_B64" | base64 -d > "${RUNNER_TEMP}/release.jks"
+            echo "keystore_path=${RUNNER_TEMP}/release.jks" >> "$GITHUB_OUTPUT"
+            echo "signing_mode=release-keystore" >> "$GITHUB_OUTPUT"
+          else
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            echo "signing_mode=debug-signed-sideload" >> "$GITHUB_OUTPUT"
+            echo "::notice::ANDROID_KEYSTORE_BASE64 secret not set; release APKs will use debug signing for sideload installation."
+          fi
+
+      - name: Build Play Store AAB (R8 minified)
+        env:
+          KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          EXTRA_SIGN=""
+          if [[ -z "${KEYSTORE_PATH}" ]]; then
+            EXTRA_SIGN="-PSIGN_RELEASE_WITH_DEBUG=true"
+          fi
+          ./gradlew bundleRelease \
+            -PSTRICT_STOCKFISH=true \
+            -PVERSION_CODE="${{ steps.version.outputs.version_code }}" \
+            -PVERSION_NAME="${{ steps.version.outputs.version_name }}" \
+            ${EXTRA_SIGN} \
+            --stacktrace
+
+      - name: Build per-ABI & Universal Release APKs (R8 minified)
+        env:
+          KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          EXTRA_SIGN=""
+          if [[ -z "${KEYSTORE_PATH}" ]]; then
+            EXTRA_SIGN="-PSIGN_RELEASE_WITH_DEBUG=true"
+          fi
+          ./gradlew assembleRelease \
+            -PSTRICT_STOCKFISH=true \
+            -PENABLE_ABI_SPLITS=true \
+            -PVERSION_CODE="${{ steps.version.outputs.version_code }}" \
+            -PVERSION_NAME="${{ steps.version.outputs.version_name }}" \
+            ${EXTRA_SIGN} \
+            --stacktrace
+
+      - name: Collect & verify release artifacts (Stockfish + GPLv3 assets)
+        shell: bash
+        run: |
+          mkdir -p release-dist
+          V="${{ steps.version.outputs.version_name }}"
+
+          AAB_SRC="app/build/outputs/bundle/release/app-release.aab"
+          test -f "$AAB_SRC"
+          cp "$AAB_SRC" "release-dist/brilliant-analyser-v${V}-playstore.aab"
+
+          for apk in app/build/outputs/apk/release/*.apk; do
+            base=$(basename "$apk")
+            case "$base" in
+              *arm64-v8a*) out="release-dist/brilliant-analyser-v${V}-arm64-v8a.apk" ;;
+              *armeabi-v7a*) out="release-dist/brilliant-analyser-v${V}-armeabi-v7a.apk" ;;
+              *universal*) out="release-dist/brilliant-analyser-v${V}-universal.apk" ;;
+              *) out="release-dist/brilliant-analyser-v${V}-${base}" ;;
+            esac
+            cp "$apk" "$out"
+            echo "=== Verifying ${out} ==="
+            unzip -l "$out" | grep -q "libstockfish.so"
+            unzip -l "$out" | grep -q "assets/licenses/GPL-3.0.txt"
+            unzip -l "$out" | grep -q "assets/licenses/STOCKFISH_NOTICE.txt"
+          done
+
+          echo "=== Verifying Play Store AAB ==="
+          unzip -l "release-dist/brilliant-analyser-v${V}-playstore.aab" | grep -q "libstockfish.so"
+          unzip -l "release-dist/brilliant-analyser-v${V}-playstore.aab" | grep -q "assets/licenses/GPL-3.0.txt"
+
+          (cd release-dist && sha256sum * > SHA256SUMS.txt)
+          ls -lh release-dist/
+          cat release-dist/SHA256SUMS.txt
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: brilliant-analyser-v${{ steps.version.outputs.version_name }}
+          path: release-dist/
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag_name }}
+          VER: ${{ steps.version.outputs.version_name }}
+          VCODE: ${{ steps.version.outputs.version_code }}
+          SIGN_MODE: ${{ steps.signing.outputs.signing_mode }}
+          ELF_REPORT: ${{ steps.elf_audit.outputs.report }}
+          REPO_SLUG: ${{ github.repository }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, pathlib
+          notes = f"""## Brilliant Analyser v{os.environ['VER']} (versionCode {os.environ['VCODE']})
+
+          ### Highlights
+          - **Play Store Release Pipeline**: R8 code & resource shrinking enabled, ABI-split APKs (`arm64-v8a` recommended for modern Android devices, `armeabi-v7a`, and universal) plus Play Store `.aab`.
+          - **GPLv3 Compliance & Attribution**: Full GNU GPL v3.0 license bundled in repository & APK (`assets/licenses/`), with an in-app **Open-Source Licenses (GPLv3 & Stockfish)** viewer in Settings.
+          - **Engine & Reliability Hardening**: Watchdog read timeouts, forced-kill cleanup, background `onStop` pause, full move-history UCI `position fen ... moves ...` repetition awareness, WDL-backed classification, and all PGN parsing & classification moved off the Main thread.
+          - **High-Leverage Chess UX**: Collapsible MultiPV candidate lines panel with WDL bar, persisted Engine Settings (Depth, Threads, Hash, MultiPV, Infinite Live Analysis, Play vs Stockfish Elo strength), Copy FEN / Copy PGN / Share PGN & Game Report, Saved Games search, and cached Game Review persistence.
+
+          ### Build & Binary Audit
+          - **Signing mode:** `{os.environ['SIGN_MODE']}`
+          - **Bundled Stockfish:** `{os.environ['STOCKFISH_TAG']}` (commit `{os.environ['STOCKFISH_COMMIT']}`)
+          {os.environ.get('ELF_REPORT', '').strip()}
+
+          ### GPLv3 & Stockfish Source Notice
+          This release is licensed under the **GNU General Public License v3.0 (GPL-3.0)** and packages unmodified official Android binaries of **Stockfish** (Copyright © 2004–2026 The Stockfish developers, GPL-3.0).
+          - App Source: https://github.com/{os.environ['REPO_SLUG']}
+          - Stockfish Source: https://github.com/official-stockfish/Stockfish/tree/{os.environ['STOCKFISH_TAG']}
+          """
+          # Dedent uniformly
+          import textwrap
+          pathlib.Path(os.environ['RUNNER_TEMP'], 'release_notes.md').write_text(textwrap.dedent(notes), encoding='utf-8')
+          PY
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-dist/* --clobber
+            gh release edit "$TAG" --title "v${VER} - Brilliant Analyser" --notes-file "${RUNNER_TEMP}/release_notes.md"
+          else
+            gh release create "$TAG" release-dist/* \
+              --title "v${VER} - Brilliant Analyser" \
+              --notes-file "${RUNNER_TEMP}/release_notes.md"
+          fi

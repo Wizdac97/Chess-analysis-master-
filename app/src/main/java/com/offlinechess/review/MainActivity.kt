@@ -1,6 +1,8 @@
 package com.offlinechess.review
 
+import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
@@ -19,6 +21,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.offlinechess.review.ui.ChessDesignTokens
 import com.offlinechess.review.ui.ChessReviewScreen
 import com.offlinechess.review.ui.ChessReviewViewModel
+import com.offlinechess.review.ui.render.BoardTextureCache
 
 class MainActivity : ComponentActivity() {
 
@@ -28,9 +31,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            readUriText(uri)?.let { content ->
-                viewModel.importPgnText(content, "PGN File")
-            }
+            viewModel.importPgnFromUri(uri, "PGN File")
         }
     }
 
@@ -45,7 +46,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         configureSystemBars()
-        handleIncomingIntent(intent)
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
 
         setContent {
             MaterialTheme(
@@ -63,6 +66,8 @@ class MainActivity : ComponentActivity() {
                 ChessReviewScreen(
                     viewModel = viewModel,
                     onPasteFromClipboard = { readClipboardText() },
+                    onCopyToClipboard = { label, text -> writeClipboardText(label, text) },
+                    onShareText = { title, text -> sharePlainText(title, text) },
                     onPickPgnFile = {
                         openPgnLauncher.launch(
                             arrayOf(
@@ -83,6 +88,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        viewModel.onAppBackgrounded()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            BoardTextureCache.clear()
+        }
+    }
+
     private fun configureSystemBars() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         @Suppress("DEPRECATION")
@@ -97,6 +114,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIncomingIntent(intent)
     }
 
@@ -123,25 +141,13 @@ class MainActivity : ComponentActivity() {
                     return
                 }
                 if (streamUri != null) {
-                    readUriText(streamUri)?.let { text ->
-                        viewModel.importPgnText(text, "Shared PGN File")
-                    }
+                    viewModel.importPgnFromUri(streamUri, "Shared PGN File")
                 }
             }
             Intent.ACTION_VIEW -> {
                 val uri = intent.data ?: return
-                readUriText(uri)?.let { text ->
-                    viewModel.importPgnText(text, "Opened PGN File")
-                }
+                viewModel.importPgnFromUri(uri, "Opened PGN File")
             }
-        }
-    }
-
-    private fun readUriText(uri: Uri): String? {
-        return try {
-            contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-        } catch (_: Exception) {
-            null
         }
     }
 
@@ -150,5 +156,27 @@ class MainActivity : ComponentActivity() {
         val clip = clipboard.primaryClip ?: return null
         if (clip.itemCount <= 0) return null
         return clip.getItemAt(0).coerceToText(this)?.toString()
+    }
+
+    private fun writeClipboardText(label: String, text: String): Boolean {
+        return try {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun sharePlainText(title: String, text: String) {
+        try {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            startActivity(Intent.createChooser(sendIntent, title))
+        } catch (_: Exception) {
+        }
     }
 }

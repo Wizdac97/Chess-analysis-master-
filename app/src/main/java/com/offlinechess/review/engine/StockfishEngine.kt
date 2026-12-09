@@ -2,14 +2,17 @@ package com.offlinechess.review.engine
 
 import android.content.Context
 import android.os.Build
-import com.offlinechess.review.chess.ChessPosition
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -28,9 +31,24 @@ import kotlinx.coroutines.withContext
 /**
  * Manages the locally packaged Stockfish UCI engine binary as an out-of-process subprocess.
  * Guarantees strict UCI command/response synchronization by always draining `bestmove`
- * before synchronizing `isready`/`readyok` and validating output moves against legal moves.
+ * before synchronizing `isready`/`readyok`, guarding blocking reads with watchdog timeouts,
+ * passing full move history for repetition awareness, and validating output moves against legal moves.
  */
-class StockfishEngine(private val context: Context) {
+class StockfishEngine internal constructor(
+    private val binaryLocator: () -> File?,
+    private val nativeLibDirProvider: () -> String,
+    private val deviceAbisProvider: () -> List<String>,
+    private val processStarter: (File) -> Process = { binary ->
+        ProcessBuilder(binary.absolutePath)
+            .redirectErrorStream(true)
+            .start()
+    }
+) {
+    constructor(context: Context) : this(
+        binaryLocator = { locatePackagedBinary(context) },
+        nativeLibDirProvider = { context.applicationInfo.nativeLibraryDir },
+        deviceAbisProvider = { Build.SUPPORTED_ABIS.toList() }
+    )
 
     private class SearchHandle(
         val id: Long,
@@ -40,11 +58,16 @@ class StockfishEngine(private val context: Context) {
 
     private val mutex = Mutex()
     private val writeLock = Any()
-    private val stopExecutor = Executors.newSingleThreadExecutor()
+    private val executorLock = Any()
+    private var stopExecutor: ExecutorService = newDaemonExecutor("sf-stop")
+    private var readExecutor: ExecutorService = newDaemonExecutor("sf-read")
     private val searchSequence = AtomicLong(0L)
 
     @Volatile
     private var activeSearch: SearchHandle? = null
+
+    @Volatile
+    private var desiredConfig: EngineConfig = EngineConfig().normalized()
 
     @Volatile
     private var process: Process? = null
@@ -52,39 +75,35 @@ class StockfishEngine(private val context: Context) {
     @Volatile
     private var writer: BufferedWriter? = null
     private var reader: BufferedReader? = null
+    private var pendingReadFuture: Future<String?>? = null
     private var engineName: String = "Stockfish"
+    private var configuredThreads: Int = -1
+    private var configuredHashMb: Int = -1
     private var configuredMultiPv: Int = -1
+    private var configuredLimitStrength: Boolean? = null
+    private var configuredUciElo: Int = -1
     private var isInitialized = false
 
-    fun locateBinary(): File? {
-        val nativeDir = File(context.applicationInfo.nativeLibraryDir)
-        val packaged = File(nativeDir, "libstockfish.so")
-        if (packaged.exists() && packaged.canExecute()) {
-            return packaged
-        }
+    fun locateBinary(): File? = binaryLocator()
 
-        val userEngine = File(context.filesDir, "engines/libstockfish.so")
-        if (userEngine.exists()) {
-            userEngine.setExecutable(true, false)
-            if (userEngine.canExecute()) return userEngine
-        }
+    fun getConfig(): EngineConfig = desiredConfig
 
-        val rawUserEngine = File(context.filesDir, "engines/stockfish")
-        if (rawUserEngine.exists()) {
-            rawUserEngine.setExecutable(true, false)
-            if (rawUserEngine.canExecute()) return rawUserEngine
-        }
+    fun setConfig(config: EngineConfig) {
+        desiredConfig = config.normalized()
+    }
 
-        return null
+    /** Non-blocking interrupt for Activity onStop / backgrounding. */
+    fun pauseActiveSearch() {
+        interruptActiveSearchAsync()
     }
 
     suspend fun checkAvailability(): EngineAvailability = withContext(Dispatchers.IO) {
         val binary = locateBinary()
         if (binary == null) {
             return@withContext EngineAvailability.Unavailable(
-                reason = "No executable Stockfish binary found in nativeLibraryDir (${context.applicationInfo.nativeLibraryDir}). " +
+                reason = "No executable Stockfish binary found in nativeLibraryDir (${nativeLibDirProvider()}). " +
                     "Place stockfish-android-arm64-universal.tar.gz in engines/ and rebuild.",
-                deviceAbis = Build.SUPPORTED_ABIS.toList()
+                deviceAbis = deviceAbisProvider()
             )
         }
 
@@ -94,13 +113,13 @@ class StockfishEngine(private val context: Context) {
                 ensureStartedLocked(binary)
                 EngineAvailability.Available(
                     binaryPath = binary.absolutePath,
-                    abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown",
+                    abi = deviceAbisProvider().firstOrNull() ?: "unknown",
                     engineName = engineName
                 )
             } catch (e: Exception) {
                 EngineAvailability.Unavailable(
                     reason = "Failed to start Stockfish (${e.message ?: "unknown error"})",
-                    deviceAbis = Build.SUPPORTED_ABIS.toList()
+                    deviceAbis = deviceAbisProvider()
                 )
             }
         }
@@ -110,18 +129,17 @@ class StockfishEngine(private val context: Context) {
         fen: String,
         targetDepth: Int = 15,
         moveTimeMs: Long = 700L,
-        multiPv: Int = 2,
-        minStreamDepth: Int = 6
+        multiPv: Int = desiredConfig.multiPv,
+        minStreamDepth: Int = 6,
+        infinite: Boolean = false,
+        initialFen: String? = null,
+        historyUciMoves: List<String> = emptyList()
     ): Flow<PositionEvaluation> = flow {
         val binary = locateBinary() ?: return@flow
-        val validated = StockfishUciGuard.sanitizeAndValidateFen(fen) ?: return@flow
-        val safeFen = validated.canonicalFen
+        val posResult = StockfishUciGuard.buildPositionCommand(fen, initialFen, historyUciMoves) ?: return@flow
+        val (validated, positionCmd) = posResult
         val position = validated.position
-        val sideToMove = position.sideToMove
         val legalUcis = position.legalMoves().mapTo(HashSet()) { it.toUci() }
-        val safeDepth = targetDepth.coerceIn(1, 30)
-        val safeMultiPv = multiPv.coerceIn(1, minOf(5, legalUcis.size.coerceAtLeast(1)))
-        val safeMoveTimeMs = moveTimeMs.coerceIn(0L, 30_000L)
 
         if (legalUcis.isEmpty()) {
             emit(
@@ -137,117 +155,30 @@ class StockfishEngine(private val context: Context) {
             return@flow
         }
 
+        val safeDepth = targetDepth.coerceIn(1, 30)
+        val safeMultiPv = multiPv.coerceIn(1, minOf(5, legalUcis.size.coerceAtLeast(1)))
+        val safeMoveTimeMs = moveTimeMs.coerceIn(0L, 30_000L)
+
         interruptActiveSearchAsync()
 
         mutex.withLock {
             ensureStartedLocked(binary)
-            setMultiPvLocked(safeMultiPv)
-
-            val handle = SearchHandle(searchSequence.incrementAndGet())
-            activeSearch = handle
-            val cancelHook = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
-                if (cause != null) {
-                    stopExecutor.execute { sendStopOnce(handle) }
-                }
-            }
-
-            val linesByPv = LinkedHashMap<Int, EngineLine>()
-            var highestDepth = 0
-            var bestMove: String? = null
-            var awaitingBestMove = false
-            var sawForeignOutput = false
-
-            try {
-                sendCommandLocked("position fen $safeFen")
-                val goCmd = if (safeMoveTimeMs > 0L) {
-                    "go depth $safeDepth movetime $safeMoveTimeMs"
-                } else {
-                    "go depth $safeDepth"
-                }
-                awaitingBestMove = true
-                sendCommandLocked(goCmd)
-
-                val r = reader ?: return@withLock
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val line = r.readLine()
-                    if (line == null) {
-                        isInitialized = false
-                        awaitingBestMove = false
-                        handle.completed.set(true)
-                        break
-                    }
-                    if (line.startsWith("bestmove ")) {
-                        awaitingBestMove = false
-                        handle.completed.set(true)
-                        val parsedBest = UciProtocolParser.parseBestMove(line)
-                        if (parsedBest != null && parsedBest !in legalUcis) {
-                            sawForeignOutput = true
-                        } else {
-                            bestMove = parsedBest ?: linesByPv[1]?.bestMoveUci
-                        }
-                        break
-                    }
-                    val parsed = UciProtocolParser.parseInfoLine(line, sideToMove)
-                    if (parsed != null) {
-                        val pvHead = parsed.bestMoveUci
-                        if (pvHead == null || pvHead !in legalUcis) {
-                            sawForeignOutput = true
-                            continue
-                        }
-                        val existing = linesByPv[parsed.multiPvIndex]
-                        if (existing == null || parsed.depth >= existing.depth) {
-                            linesByPv[parsed.multiPvIndex] = parsed
-                            if (parsed.depth > highestDepth) {
-                                highestDepth = parsed.depth
-                            }
-                            val pv1Depth = linesByPv[1]?.depth ?: 0
-                            if (pv1Depth >= minStreamDepth && parsed.multiPvIndex == 1) {
-                                val sorted = linesByPv.values.sortedBy { it.multiPvIndex }
-                                emit(
-                                    PositionEvaluation(
-                                        fen = fen,
-                                        depth = pv1Depth,
-                                        lines = sorted,
-                                        bestMoveUci = sorted.firstOrNull()?.bestMoveUci,
-                                        isSearching = true,
-                                        engineName = engineName
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (sawForeignOutput && linesByPv.isEmpty()) {
-                    // Self-heal if external process output was ever corrupted or terminated
-                    withContext(NonCancellable) {
-                        forceRestartLocked(binary)
-                    }
-                } else {
-                    val finalLines = linesByPv.values.sortedBy { it.multiPvIndex }
-                    emit(
-                        PositionEvaluation(
-                            fen = fen,
-                            depth = finalLines.firstOrNull()?.depth ?: highestDepth,
-                            lines = finalLines,
-                            bestMoveUci = bestMove ?: finalLines.firstOrNull()?.bestMoveUci,
-                            isSearching = false,
-                            engineName = engineName
-                        )
-                    )
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } finally {
-                cancelHook?.dispose()
-                withContext(NonCancellable) {
-                    if (awaitingBestMove && !handle.completed.get()) {
-                        stopAndDrainLocked(handle)
-                    } else {
-                        if (activeSearch === handle) activeSearch = null
-                    }
-                }
+            val outcome = executeSearchLocked(
+                binary = binary,
+                originalFen = fen,
+                positionCmd = positionCmd,
+                sideToMove = position.sideToMove,
+                legalUcis = legalUcis,
+                targetDepth = safeDepth,
+                moveTimeMs = safeMoveTimeMs,
+                multiPv = safeMultiPv,
+                infinite = infinite,
+                useStrengthLimit = false,
+                minStreamDepth = minStreamDepth,
+                onStreamUpdate = { update -> emit(update) }
+            )
+            if (outcome != null) {
+                emit(outcome)
             }
         }
     }.flowOn(Dispatchers.IO)
@@ -256,17 +187,16 @@ class StockfishEngine(private val context: Context) {
         fen: String,
         targetDepth: Int = 13,
         moveTimeMs: Long = 280L,
-        multiPv: Int = 2
+        multiPv: Int = 2,
+        initialFen: String? = null,
+        historyUciMoves: List<String> = emptyList(),
+        useStrengthLimit: Boolean = false
     ): PositionEvaluation? = withContext(Dispatchers.IO) {
         val binary = locateBinary() ?: return@withContext null
-        val validated = StockfishUciGuard.sanitizeAndValidateFen(fen) ?: return@withContext null
-        val safeFen = validated.canonicalFen
+        val posResult = StockfishUciGuard.buildPositionCommand(fen, initialFen, historyUciMoves) ?: return@withContext null
+        val (validated, positionCmd) = posResult
         val position = validated.position
-        val sideToMove = position.sideToMove
         val legalUcis = position.legalMoves().mapTo(HashSet()) { it.toUci() }
-        val safeDepth = targetDepth.coerceIn(1, 30)
-        val safeMultiPv = multiPv.coerceIn(1, minOf(5, legalUcis.size.coerceAtLeast(1)))
-        val safeMoveTimeMs = moveTimeMs.coerceIn(0L, 30_000L)
 
         if (legalUcis.isEmpty()) {
             return@withContext PositionEvaluation(
@@ -279,103 +209,32 @@ class StockfishEngine(private val context: Context) {
             )
         }
 
+        val safeDepth = targetDepth.coerceIn(1, 30)
+        val safeMultiPv = multiPv.coerceIn(1, minOf(5, legalUcis.size.coerceAtLeast(1)))
+        val safeMoveTimeMs = moveTimeMs.coerceIn(0L, 30_000L)
+
         interruptActiveSearchAsync()
 
         mutex.withLock {
             for (attempt in 0..1) {
                 ensureStartedLocked(binary)
-                setMultiPvLocked(safeMultiPv)
-
-                val handle = SearchHandle(searchSequence.incrementAndGet())
-                activeSearch = handle
-                val cancelHook = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
-                    if (cause != null) {
-                        stopExecutor.execute { sendStopOnce(handle) }
-                    }
+                val result = executeSearchLocked(
+                    binary = binary,
+                    originalFen = fen,
+                    positionCmd = positionCmd,
+                    sideToMove = position.sideToMove,
+                    legalUcis = legalUcis,
+                    targetDepth = safeDepth,
+                    moveTimeMs = safeMoveTimeMs,
+                    multiPv = safeMultiPv,
+                    infinite = false,
+                    useStrengthLimit = useStrengthLimit,
+                    minStreamDepth = Int.MAX_VALUE,
+                    onStreamUpdate = null
+                )
+                if (result != null && result.bestMoveUci != null && result.bestMoveUci in legalUcis) {
+                    return@withLock result
                 }
-
-                val linesByPv = LinkedHashMap<Int, EngineLine>()
-                var highestDepth = 0
-                var bestMove: String? = null
-                var awaitingBestMove = false
-                var sawForeignOutput = false
-
-                try {
-                    sendCommandLocked("position fen $safeFen")
-                    val goCmd = if (safeMoveTimeMs > 0L) {
-                        "go depth $safeDepth movetime $safeMoveTimeMs"
-                    } else {
-                        "go depth $safeDepth"
-                    }
-                    awaitingBestMove = true
-                    sendCommandLocked(goCmd)
-
-                    val r = reader
-                    if (r == null) {
-                        isInitialized = false
-                        awaitingBestMove = false
-                        sawForeignOutput = true
-                    }
-                    while (r != null) {
-                        currentCoroutineContext().ensureActive()
-                        val line = r.readLine()
-                        if (line == null) {
-                            isInitialized = false
-                            awaitingBestMove = false
-                            handle.completed.set(true)
-                            sawForeignOutput = true
-                            break
-                        }
-                        if (line.startsWith("bestmove ")) {
-                            awaitingBestMove = false
-                            handle.completed.set(true)
-                            val parsedBest = UciProtocolParser.parseBestMove(line)
-                            if (parsedBest != null && parsedBest !in legalUcis) {
-                                sawForeignOutput = true
-                            } else {
-                                bestMove = parsedBest ?: linesByPv[1]?.bestMoveUci
-                            }
-                            break
-                        }
-                        val parsed = UciProtocolParser.parseInfoLine(line, sideToMove)
-                        if (parsed != null) {
-                            val pvHead = parsed.bestMoveUci
-                            if (pvHead == null || pvHead !in legalUcis) {
-                                sawForeignOutput = true
-                                continue
-                            }
-                            val existing = linesByPv[parsed.multiPvIndex]
-                            if (existing == null || parsed.depth >= existing.depth) {
-                                linesByPv[parsed.multiPvIndex] = parsed
-                                if (parsed.depth > highestDepth) highestDepth = parsed.depth
-                            }
-                        }
-                    }
-                } finally {
-                    cancelHook?.dispose()
-                    withContext(NonCancellable) {
-                        if (awaitingBestMove && !handle.completed.get()) {
-                            stopAndDrainLocked(handle)
-                        } else {
-                            if (activeSearch === handle) activeSearch = null
-                        }
-                    }
-                }
-
-                val finalLines = linesByPv.values.sortedBy { it.multiPvIndex }
-                val chosenBest = bestMove ?: finalLines.firstOrNull()?.bestMoveUci
-                if ((!sawForeignOutput || finalLines.isNotEmpty()) && chosenBest != null && chosenBest in legalUcis) {
-                    return@withLock PositionEvaluation(
-                        fen = fen,
-                        depth = finalLines.firstOrNull()?.depth ?: highestDepth,
-                        lines = finalLines,
-                        bestMoveUci = chosenBest,
-                        isSearching = false,
-                        engineName = engineName
-                    )
-                }
-
-                // Recover from any interrupted/corrupted pipe by cleanly restarting once
                 if (attempt == 0) {
                     withContext(NonCancellable) {
                         forceRestartLocked(binary)
@@ -390,9 +249,15 @@ class StockfishEngine(private val context: Context) {
         interruptActiveSearchAsync()
         mutex.withLock {
             if (isInitialized && process?.isAlive == true) {
-                sendCommandLocked("ucinewgame")
-                sendCommandLocked("isready")
-                waitForTokenLocked("readyok")
+                try {
+                    sendCommandLocked("ucinewgame")
+                    sendCommandLocked("isready")
+                    if (!waitForTokenLocked("readyok", HANDSHAKE_TIMEOUT_MS)) {
+                        forceDestroyProcessLocked()
+                    }
+                } catch (_: Exception) {
+                    forceDestroyProcessLocked()
+                }
             }
         }
     }
@@ -400,37 +265,228 @@ class StockfishEngine(private val context: Context) {
     fun shutdown() {
         activeSearch?.let { sendStopOnce(it) }
         activeSearch = null
+        forceDestroyProcessLocked()
+        synchronized(executorLock) {
+            stopExecutor.shutdownNow()
+            readExecutor.shutdownNow()
+        }
+    }
+
+    private suspend fun executeSearchLocked(
+        binary: File,
+        originalFen: String,
+        positionCmd: String,
+        sideToMove: com.offlinechess.review.chess.PieceColor,
+        legalUcis: Set<String>,
+        targetDepth: Int,
+        moveTimeMs: Long,
+        multiPv: Int,
+        infinite: Boolean,
+        useStrengthLimit: Boolean,
+        minStreamDepth: Int,
+        onStreamUpdate: (suspend (PositionEvaluation) -> Unit)?
+    ): PositionEvaluation? {
+        applyOptionsLocked(multiPv = multiPv, useStrengthLimit = useStrengthLimit)
+
+        val handle = SearchHandle(searchSequence.incrementAndGet())
+        activeSearch = handle
+        val cancelHook = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                executeStopAsync { sendStopOnce(handle) }
+            }
+        }
+
+        val linesByPv = LinkedHashMap<Int, EngineLine>()
+        var highestDepth = 0
+        var bestMove: String? = null
+        var awaitingBestMove = false
+        var sawForeignOutput = false
+        var lastEmittedDepth = -1
+
         try {
-            synchronized(writeLock) {
-                writer?.apply {
-                    write("quit\n")
-                    flush()
+            sendCommandLocked(positionCmd)
+            val goCmd = when {
+                infinite -> "go infinite"
+                moveTimeMs > 0L -> "go depth $targetDepth movetime $moveTimeMs"
+                else -> "go depth $targetDepth"
+            }
+            awaitingBestMove = true
+            sendCommandLocked(goCmd)
+
+            val r = reader
+            if (r == null) {
+                isInitialized = false
+                awaitingBestMove = false
+                sawForeignOutput = true
+            }
+            val idleTimeoutMs = if (infinite) INFINITE_IDLE_TIMEOUT_MS else SEARCH_IDLE_TIMEOUT_MS
+            while (r != null) {
+                currentCoroutineContext().ensureActive()
+                val line = readLineLocked(r, timeoutMs = idleTimeoutMs, checkCancellation = true)
+                if (line == null) {
+                    isInitialized = false
+                    awaitingBestMove = false
+                    handle.completed.set(true)
+                    sawForeignOutput = true
+                    break
+                }
+                if (line.startsWith("bestmove ")) {
+                    awaitingBestMove = false
+                    handle.completed.set(true)
+                    val parsedBest = UciProtocolParser.parseBestMove(line)
+                    if (parsedBest != null && parsedBest !in legalUcis) {
+                        sawForeignOutput = true
+                    } else {
+                        bestMove = parsedBest ?: linesByPv[1]?.bestMoveUci
+                    }
+                    break
+                }
+                val parsed = UciProtocolParser.parseInfoLine(line, sideToMove)
+                if (parsed != null) {
+                    val pvHead = parsed.bestMoveUci
+                    if (pvHead == null || pvHead !in legalUcis) {
+                        sawForeignOutput = true
+                        continue
+                    }
+                    val existing = linesByPv[parsed.multiPvIndex]
+                    if (existing == null || parsed.depth >= existing.depth) {
+                        linesByPv[parsed.multiPvIndex] = parsed
+                        if (parsed.depth > highestDepth) {
+                            highestDepth = parsed.depth
+                        }
+                        if (onStreamUpdate != null) {
+                            val pv1Depth = linesByPv[1]?.depth ?: 0
+                            // Wait for the full MultiPV batch at this depth so pv1 and pv2 stay aligned
+                            val batchComplete = parsed.multiPvIndex == multiPv ||
+                                (parsed.multiPvIndex == 1 && multiPv == 1) ||
+                                (parsed.multiPvIndex == 1 && pv1Depth > lastEmittedDepth + 1)
+                            if (pv1Depth >= minStreamDepth && batchComplete) {
+                                lastEmittedDepth = pv1Depth
+                                val sorted = linesByPv.values.sortedBy { it.multiPvIndex }
+                                onStreamUpdate(
+                                    PositionEvaluation(
+                                        fen = originalFen,
+                                        depth = pv1Depth,
+                                        lines = sorted,
+                                        bestMoveUci = sorted.firstOrNull()?.bestMoveUci,
+                                        isSearching = true,
+                                        engineName = engineName
+                                    )
+                                )
+                            }
+                        }
+                    }
                 }
             }
-        } catch (_: Exception) {
-        }
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                process?.waitFor(250, TimeUnit.MILLISECONDS)
+
+            if (sawForeignOutput && linesByPv.isEmpty()) {
+                withContext(NonCancellable) {
+                    forceRestartLocked(binary)
+                }
+                return null
             }
-        } catch (_: Exception) {
+
+            val finalLines = linesByPv.values.sortedBy { it.multiPvIndex }
+            return PositionEvaluation(
+                fen = originalFen,
+                depth = finalLines.firstOrNull()?.depth ?: highestDepth,
+                lines = finalLines,
+                bestMoveUci = bestMove ?: finalLines.firstOrNull()?.bestMoveUci,
+                isSearching = false,
+                engineName = engineName
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } finally {
+            cancelHook?.dispose()
+            withContext(NonCancellable) {
+                if (awaitingBestMove && !handle.completed.get()) {
+                    stopAndDrainLocked(handle)
+                } else {
+                    if (activeSearch === handle) activeSearch = null
+                }
+            }
         }
-        try {
-            process?.destroy()
-        } catch (_: Exception) {
-        }
-        process = null
-        writer = null
-        reader = null
-        isInitialized = false
-        configuredMultiPv = -1
-        stopExecutor.shutdownNow()
     }
 
     private fun interruptActiveSearchAsync() {
         val current = activeSearch
         if (current != null && !current.completed.get()) {
-            stopExecutor.execute { sendStopOnce(current) }
+            executeStopAsync { sendStopOnce(current) }
+        }
+    }
+
+    private fun executeStopAsync(task: () -> Unit) {
+        synchronized(executorLock) {
+            if (stopExecutor.isShutdown) {
+                stopExecutor = newDaemonExecutor("sf-stop")
+            }
+            try {
+                stopExecutor.execute(task)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun submitRead(r: BufferedReader): Future<String?> {
+        synchronized(executorLock) {
+            if (readExecutor.isShutdown) {
+                readExecutor = newDaemonExecutor("sf-read")
+            }
+            return readExecutor.submit(Callable {
+                try {
+                    r.readLine()
+                } catch (_: Exception) {
+                    null
+                }
+            })
+        }
+    }
+
+    /**
+     * Reads one line from [r] with a hard watchdog timeout while preserving [pendingReadFuture]
+     * across coroutine cancellations so [stopAndDrainLocked] never drops `bestmove`.
+     */
+    private suspend fun readLineLocked(
+        r: BufferedReader,
+        timeoutMs: Long,
+        checkCancellation: Boolean
+    ): String? {
+        val future = pendingReadFuture ?: submitRead(r).also { pendingReadFuture = it }
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (true) {
+            if (checkCancellation) {
+                currentCoroutineContext().ensureActive()
+            }
+            val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime())
+            if (remainingMs <= 0L) {
+                future.cancel(true)
+                pendingReadFuture = null
+                forceDestroyProcessLocked()
+                return null
+            }
+            val sliceMs = if (checkCancellation) minOf(remainingMs, READ_POLL_SLICE_MS) else remainingMs
+            try {
+                val line = future.get(sliceMs, TimeUnit.MILLISECONDS)
+                pendingReadFuture = null
+                return line
+            } catch (_: TimeoutException) {
+                if (process?.isAlive == false && !future.isDone) {
+                    future.cancel(true)
+                    pendingReadFuture = null
+                    isInitialized = false
+                    return null
+                }
+                // Continue polling until deadline or cancellation
+            } catch (ie: InterruptedException) {
+                Thread.currentThread().interrupt()
+                future.cancel(true)
+                pendingReadFuture = null
+                return null
+            } catch (_: Exception) {
+                pendingReadFuture = null
+                return null
+            }
         }
     }
 
@@ -449,65 +505,84 @@ class StockfishEngine(private val context: Context) {
         }
     }
 
-    private fun ensureStartedLocked(binary: File) {
+    private suspend fun ensureStartedLocked(binary: File) {
         if (isInitialized && process?.isAlive == true) return
         forceRestartLocked(binary)
     }
 
-    private fun forceRestartLocked(binary: File) {
-        activeSearch = null
-        isInitialized = false
-        configuredMultiPv = -1
-        try {
-            synchronized(writeLock) {
-                writer?.apply {
-                    write("quit\n")
-                    flush()
-                }
-            }
-        } catch (_: Exception) {
-        }
-        try {
-            process?.destroy()
-        } catch (_: Exception) {
-        }
+    private suspend fun forceRestartLocked(binary: File) {
+        forceDestroyProcessLocked()
 
-        val pb = ProcessBuilder(binary.absolutePath)
-            .redirectErrorStream(true)
-        val proc = pb.start()
+        val proc = processStarter(binary)
         process = proc
         writer = BufferedWriter(OutputStreamWriter(proc.outputStream))
         reader = BufferedReader(InputStreamReader(proc.inputStream))
 
         sendCommandLocked("uci")
         val r = reader ?: error("Engine reader closed")
+        val handshakeDeadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(HANDSHAKE_TIMEOUT_MS)
+        var gotUciOk = false
         while (true) {
-            val line = r.readLine() ?: error("Stockfish terminated during UCI handshake")
+            val remMs = TimeUnit.NANOSECONDS.toMillis(handshakeDeadlineNs - System.nanoTime())
+            if (remMs <= 0L) break
+            val line = readLineLocked(r, timeoutMs = remMs, checkCancellation = false) ?: break
             if (line.startsWith("id name ")) {
                 engineName = line.removePrefix("id name ").trim()
             } else if (line == "uciok") {
+                gotUciOk = true
                 break
             }
         }
+        if (!gotUciOk) {
+            forceDestroyProcessLocked()
+            error("Stockfish terminated or timed out during UCI handshake")
+        }
 
-        val cores = Runtime.getRuntime().availableProcessors()
-        val threads = (cores / 2).coerceIn(1, 2)
-        sendCommandLocked("setoption name Threads value $threads")
-        sendCommandLocked("setoption name Hash value 32")
         sendCommandLocked("setoption name UCI_ShowWDL value true")
-        configuredMultiPv = 2
-        sendCommandLocked("setoption name MultiPV value 2")
-        sendCommandLocked("isready")
-        waitForTokenLocked("readyok")
+        applyOptionsLocked(multiPv = desiredConfig.multiPv, useStrengthLimit = false, forceSync = true)
         isInitialized = true
     }
 
-    private fun setMultiPvLocked(multiPv: Int) {
+    private suspend fun applyOptionsLocked(
+        multiPv: Int,
+        useStrengthLimit: Boolean,
+        forceSync: Boolean = false
+    ) {
+        val cfg = desiredConfig.normalized()
+        var dirty = forceSync
+
+        if (configuredThreads != cfg.threads) {
+            sendCommandLocked("setoption name Threads value ${cfg.threads}")
+            configuredThreads = cfg.threads
+            dirty = true
+        }
+        if (configuredHashMb != cfg.hashMb) {
+            sendCommandLocked("setoption name Hash value ${cfg.hashMb}")
+            configuredHashMb = cfg.hashMb
+            dirty = true
+        }
         if (configuredMultiPv != multiPv) {
             sendCommandLocked("setoption name MultiPV value $multiPv")
-            sendCommandLocked("isready")
-            waitForTokenLocked("readyok")
             configuredMultiPv = multiPv
+            dirty = true
+        }
+        val effectiveLimit = useStrengthLimit && cfg.limitStrength
+        if (configuredLimitStrength != effectiveLimit) {
+            sendCommandLocked("setoption name UCI_LimitStrength value $effectiveLimit")
+            configuredLimitStrength = effectiveLimit
+            dirty = true
+        }
+        if (effectiveLimit && configuredUciElo != cfg.uciElo) {
+            sendCommandLocked("setoption name UCI_Elo value ${cfg.uciElo}")
+            configuredUciElo = cfg.uciElo
+            dirty = true
+        }
+        if (dirty) {
+            sendCommandLocked("isready")
+            if (!waitForTokenLocked("readyok", HANDSHAKE_TIMEOUT_MS)) {
+                forceDestroyProcessLocked()
+                error("Stockfish timed out waiting for readyok")
+            }
         }
     }
 
@@ -521,30 +596,39 @@ class StockfishEngine(private val context: Context) {
         }
     }
 
-    private fun waitForTokenLocked(target: String) {
-        val r = reader ?: return
+    private suspend fun waitForTokenLocked(target: String, timeoutMs: Long): Boolean {
+        val r = reader ?: return false
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         while (true) {
-            val line = r.readLine() ?: break
-            if (line == target) break
+            val remMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime())
+            if (remMs <= 0L) return false
+            val line = readLineLocked(r, timeoutMs = remMs, checkCancellation = false) ?: return false
+            if (line == target) return true
         }
     }
 
     /**
-     * Strictly drains stdout until Stockfish emits `bestmove ...` for the aborted search,
-     * THEN synchronizes with `isready` -> `readyok`. Never exits early at `readyok` while
-     * a prior search is still running, eliminating off-by-one pipe desynchronization.
+     * Strictly drains stdout until Stockfish emits `bestmove ...` for the aborted search
+     * (bounded by [DRAIN_TIMEOUT_MS]), then synchronizes with `isready` -> `readyok`.
+     * Forces a clean process kill on timeout so the mutex can never deadlock.
      */
-    private fun stopAndDrainLocked(handle: SearchHandle) {
+    private suspend fun stopAndDrainLocked(handle: SearchHandle) {
         try {
             val r = reader ?: run {
                 isInitialized = false
                 return
             }
             sendStopOnce(handle)
+            val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(DRAIN_TIMEOUT_MS)
             while (!handle.completed.get()) {
-                val line = r.readLine()
+                val remMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime())
+                if (remMs <= 0L) {
+                    forceDestroyProcessLocked()
+                    return
+                }
+                val line = readLineLocked(r, timeoutMs = remMs, checkCancellation = false)
                 if (line == null) {
-                    isInitialized = false
+                    forceDestroyProcessLocked()
                     return
                 }
                 if (line.startsWith("bestmove ")) {
@@ -553,11 +637,102 @@ class StockfishEngine(private val context: Context) {
                 }
             }
             sendCommandLocked("isready")
-            waitForTokenLocked("readyok")
+            if (!waitForTokenLocked("readyok", DRAIN_TIMEOUT_MS)) {
+                forceDestroyProcessLocked()
+            }
         } catch (_: Exception) {
-            isInitialized = false
+            forceDestroyProcessLocked()
         } finally {
             if (activeSearch === handle) activeSearch = null
         }
+    }
+
+    private fun forceDestroyProcessLocked() {
+        activeSearch = null
+        isInitialized = false
+        configuredThreads = -1
+        configuredHashMb = -1
+        configuredMultiPv = -1
+        configuredLimitStrength = null
+        configuredUciElo = -1
+        pendingReadFuture?.cancel(true)
+        pendingReadFuture = null
+
+        val proc = process
+        try {
+            synchronized(writeLock) {
+                writer?.apply {
+                    write("quit\n")
+                    flush()
+                }
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            if (proc != null) {
+                val exited = try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        proc.waitFor(250, TimeUnit.MILLISECONDS)
+                    } else {
+                        false
+                    }
+                } catch (_: Throwable) {
+                    // Also handles headless JVM tests where Build.VERSION.SDK_INT is 0
+                    proc.waitFor(250, TimeUnit.MILLISECONDS)
+                }
+                if (!exited) {
+                    proc.destroy()
+                    val killedCleanly = try {
+                        proc.waitFor(150, TimeUnit.MILLISECONDS)
+                    } catch (_: Throwable) {
+                        false
+                    }
+                    if (!killedCleanly) {
+                        try {
+                            proc.destroyForcibly()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            try {
+                proc?.destroyForcibly()
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            writer?.close()
+        } catch (_: Exception) {
+        }
+        try {
+            reader?.close()
+        } catch (_: Exception) {
+        }
+        process = null
+        writer = null
+        reader = null
+    }
+
+    companion object {
+        private const val HANDSHAKE_TIMEOUT_MS = 5_000L
+        private const val DRAIN_TIMEOUT_MS = 3_000L
+        private const val SEARCH_IDLE_TIMEOUT_MS = 35_000L
+        private const val INFINITE_IDLE_TIMEOUT_MS = 180_000L
+        private const val READ_POLL_SLICE_MS = 350L
+
+        private fun locatePackagedBinary(context: Context): File? {
+            val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+            val packaged = File(nativeDir, "libstockfish.so")
+            if (packaged.exists() && packaged.canExecute()) {
+                return packaged
+            }
+            return null
+        }
+
+        private fun newDaemonExecutor(name: String): ExecutorService =
+            Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, name).apply { isDaemon = true }
+            }
     }
 }

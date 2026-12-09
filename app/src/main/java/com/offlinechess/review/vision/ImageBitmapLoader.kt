@@ -20,9 +20,15 @@ data class LoadedScanBitmap(
  */
 object ImageBitmapLoader {
 
-    private const val MAX_WORKING_DIMENSION = 2200
+    private const val MAX_WORKING_DIMENSION = 1600
 
-    fun loadScaledFromUri(context: Context, uri: Uri): LoadedScanBitmap? {
+    fun loadScaledFromUri(context: Context, uri: Uri): LoadedScanBitmap? = try {
+        loadScaledFromUriInternal(context, uri)
+    } catch (_: Throwable) {
+        null
+    }
+
+    private fun loadScaledFromUriInternal(context: Context, uri: Uri): LoadedScanBitmap? {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { stream ->

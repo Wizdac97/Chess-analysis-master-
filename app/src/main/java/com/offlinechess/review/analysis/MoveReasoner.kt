@@ -10,6 +10,7 @@ import com.offlinechess.review.chess.PieceType
 import com.offlinechess.review.chess.Square
 import com.offlinechess.review.engine.PositionEvaluation
 import com.offlinechess.review.engine.StockfishUciGuard
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -122,7 +123,7 @@ object MoveReasoner {
 
         // 2. Brilliant (!!)
         if (classification == MoveClassification.BRILLIANT) {
-            val sacStr = "%.1f".format(sacrificeCp / 100.0)
+            val sacStr = String.format(Locale.US, "%.1f", sacrificeCp / 100.0)
             val pieceWord = movedPiece?.let { pieceName(it.type) } ?: "piece"
             val hook = when (playedTactic) {
                 is TacticalMotif.BackRankMate ->
@@ -172,12 +173,12 @@ object MoveReasoner {
 
             return when (classification) {
                 MoveClassification.BEST -> when {
-                    tacticClause != null -> "Spot on! $san ${ensureClauseVerb(tacticClause)}."
+                    tacticClause != null -> "Spot on! $san $tacticClause."
                     posClause != null -> "Clean play — $san $posClause."
                     else -> buildQuietBestCommentary(positionBefore, positionAfter, move, san, movedPiece, cpMoverAfter, bestPvUci)
                 }
                 MoveClassification.EXCELLENT -> when {
-                    tacticClause != null -> "Sharp choice — $san ${ensureClauseVerb(tacticClause)}.$bestAltSnippet"
+                    tacticClause != null -> "Sharp choice — $san $tacticClause.$bestAltSnippet"
                     posClause != null -> "Very accurate — $san $posClause.$bestAltSnippet"
                     !playedBest && bestSan != null -> "$san keeps your position humming, though $bestSan squeezed out a tiny edge."
                     else -> "$san keeps full control and improves your coordination."
@@ -187,7 +188,7 @@ object MoveReasoner {
                         bestAltSnippet.ifEmpty { " $bestSan packed a bit more punch." }
                     } else ""
                     when {
-                        tacticClause != null -> "Solid — $san ${ensureClauseVerb(tacticClause)}.$hint"
+                        tacticClause != null -> "Solid — $san $tacticClause.$hint"
                         posClause != null -> "Playable — $san $posClause.$hint"
                         else -> "$san keeps things steady without giving away anything major.$hint"
                     }
@@ -551,8 +552,6 @@ object MoveReasoner {
         }
     }
 
-    private fun ensureClauseVerb(clause: String): String = clause
-
     private fun sq(square: Int): String = Square.toAlgebraic(square)
 
     private fun pieceName(type: PieceType): String = when (type) {
@@ -569,10 +568,10 @@ object MoveReasoner {
             return if (mateWhiteAfter > 0) " (M$mateWhiteAfter)" else " (-M${abs(mateWhiteAfter)})"
         }
         if (cpSwing != null && cpSwing >= 150) {
-            return " (dropping ~${"%.1f".format(cpSwing / 100.0)} pawns)"
+            return " (dropping ~${String.format(Locale.US, "%.1f", cpSwing / 100.0)} pawns)"
         }
         val cp = cpWhiteAfter ?: return ""
         val sign = if (cp > 0) "+" else ""
-        return " ($sign${"%.2f".format(cp / 100.0)})"
+        return " ($sign${String.format(Locale.US, "%.2f", cp / 100.0)})"
     }
 }

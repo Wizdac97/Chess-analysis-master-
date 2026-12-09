@@ -202,19 +202,24 @@ fun ChessBoardView(
         animationSpec = spring(stiffness = 420f, dampingRatio = 0.72f)
     )
 
-    // Subtle breathing glow when a King is in check
+    // Subtle breathing glow when a King is in check (only runs animation clock when actually in check)
     val checkedKingSq = remember(position) {
         if (position.isInCheck()) position.kingSquare(position.sideToMove) else -1
     }
-    val infiniteTransition = rememberInfiniteTransition()
-    val checkPulse by infiniteTransition.animateFloat(
-        initialValue = 0.78f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 820, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
+    val checkPulse: Float = if (checkedKingSq >= 0) {
+        val infiniteTransition = rememberInfiniteTransition()
+        val animated by infiniteTransition.animateFloat(
+            initialValue = 0.78f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 820, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            )
         )
-    )
+        animated
+    } else {
+        1.0f
+    }
 
     LaunchedEffect(position, lastMove) {
         val prevPos = prevPosition

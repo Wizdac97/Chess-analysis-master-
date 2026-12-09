@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.offlinechess.review.analysis.MoveEvaluationResult
 import com.offlinechess.review.engine.EngineAvailability
+import com.offlinechess.review.engine.EngineConfig
 import com.offlinechess.review.pgn.ParsedPgnGame
 import com.offlinechess.review.pgn.PgnMoveNode
 import com.offlinechess.review.pgn.SampleGames
@@ -250,6 +252,11 @@ fun GamesMenuDialog(
     onNewBoard: () -> Unit,
     onJumpToStart: () -> Unit,
     onJumpToEnd: () -> Unit,
+    onCopyFen: () -> Unit,
+    onCopyPgn: () -> Unit,
+    onSharePgn: () -> Unit,
+    onToggleAutoPlay: () -> Unit,
+    isAutoPlaying: Boolean,
     hasMoves: Boolean,
     savedGamesCount: Int,
     canSaveCurrent: Boolean,
@@ -405,6 +412,68 @@ fun GamesMenuDialog(
                         ) {
                             Text("End >|", color = ChessDesignTokens.SecondaryButtonText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
+                        TactileBevelButton(
+                            onClick = {
+                                onDismiss()
+                                onToggleAutoPlay()
+                            },
+                            isPrimary = false,
+                            height = 40.dp,
+                            bevelDepth = 2.dp,
+                            borderStroke = BorderStroke(
+                                1.dp,
+                                if (isAutoPlaying) ChessDesignTokens.AccentGreen else ChessDesignTokens.BorderSubtle
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = if (isAutoPlaying) "Pause" else "Auto ▶",
+                                color = if (isAutoPlaying) ChessDesignTokens.AccentGreenHighlight else ChessDesignTokens.SecondaryButtonText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TactileBevelButton(
+                        onClick = {
+                            onDismiss()
+                            onCopyFen()
+                        },
+                        isPrimary = false,
+                        height = 38.dp,
+                        bevelDepth = 2.dp,
+                        borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Copy FEN", color = ChessDesignTokens.SecondaryButtonText, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    TactileBevelButton(
+                        onClick = {
+                            onDismiss()
+                            onCopyPgn()
+                        },
+                        isPrimary = false,
+                        height = 38.dp,
+                        bevelDepth = 2.dp,
+                        borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Copy PGN", color = ChessDesignTokens.SecondaryButtonText, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    TactileBevelButton(
+                        onClick = {
+                            onDismiss()
+                            onSharePgn()
+                        },
+                        isPrimary = false,
+                        height = 38.dp,
+                        bevelDepth = 2.dp,
+                        borderStroke = BorderStroke(1.dp, ChessDesignTokens.AccentGreen.copy(alpha = 0.65f)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Share", color = ChessDesignTokens.AccentGreenHighlight, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -656,16 +725,26 @@ fun MultiGamePickerDialog(
 fun EngineInfoDialog(
     availability: EngineAvailability?,
     analysisSpeed: AnalysisSpeed,
+    engineConfig: EngineConfig,
+    showEngineLines: Boolean,
     boardTheme: BoardTheme,
     isFlipped: Boolean,
     isSoundEnabled: Boolean,
     playVsEngine: Boolean,
     onSetDepth: (Int) -> Unit,
+    onSetThreads: (Int) -> Unit,
+    onSetHashMb: (Int) -> Unit,
+    onSetMultiPv: (Int) -> Unit,
+    onToggleInfiniteLive: () -> Unit,
+    onToggleShowEngineLines: () -> Unit,
+    onToggleLimitStrength: () -> Unit,
+    onSetUciElo: (Int) -> Unit,
     onCycleTheme: () -> Unit,
     onFlipBoard: () -> Unit,
     onToggleSound: () -> Unit,
     onTogglePlayVsSf: () -> Unit,
     onReAnalyze: () -> Unit,
+    onOpenLicenses: () -> Unit,
     onDismiss: () -> Unit,
     pieceSet: PieceSet = PieceSet.DEFAULT,
     soundPack: SoundPack = SoundPack.DEFAULT,
@@ -675,6 +754,15 @@ fun EngineInfoDialog(
     var sliderDepth by remember(analysisSpeed.depth) {
         mutableStateOf(analysisSpeed.depth.toFloat())
     }
+    var sliderElo by remember(engineConfig.uciElo) {
+        mutableStateOf(engineConfig.uciElo.toFloat())
+    }
+    val maxCores = remember { EngineConfig.maxAvailableThreads() }
+    val threadOptions = remember(maxCores) {
+        listOf(1, 2, 3, 4, 6, 8).filter { it <= maxCores }.ifEmpty { listOf(1) }
+    }
+    val hashOptions = listOf(16, 32, 64, 128, 256)
+    val multiPvOptions = listOf(1, 2, 3)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -807,6 +895,67 @@ fun EngineInfoDialog(
                                 style = ChessDesignTokens.TabularStyle
                             )
                         }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        EngineOptionChipRow(
+                            label = "CPU Threads",
+                            options = threadOptions.map { it to "${it}T" },
+                            selected = engineConfig.threads,
+                            onSelect = onSetThreads
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        EngineOptionChipRow(
+                            label = "Hash Table",
+                            options = hashOptions.map { it to "${it}M" },
+                            selected = engineConfig.hashMb,
+                            onSelect = onSetHashMb
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        EngineOptionChipRow(
+                            label = "MultiPV Lines",
+                            options = multiPvOptions.map { it to "$it" },
+                            selected = engineConfig.multiPv,
+                            onSelect = onSetMultiPv
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TactileBevelButton(
+                                onClick = onToggleShowEngineLines,
+                                isPrimary = false,
+                                height = 36.dp,
+                                bevelDepth = 2.dp,
+                                borderStroke = BorderStroke(
+                                    1.dp,
+                                    if (showEngineLines) ChessDesignTokens.AccentGreen else ChessDesignTokens.BorderSubtle
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = if (showEngineLines) "Lines: On" else "Lines: Off",
+                                    color = if (showEngineLines) ChessDesignTokens.AccentGreenHighlight else ChessDesignTokens.SecondaryButtonText,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            TactileBevelButton(
+                                onClick = onToggleInfiniteLive,
+                                isPrimary = false,
+                                height = 36.dp,
+                                bevelDepth = 2.dp,
+                                borderStroke = BorderStroke(
+                                    1.dp,
+                                    if (engineConfig.infiniteLiveAnalysis) ChessDesignTokens.AccentGold else ChessDesignTokens.BorderSubtle
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = if (engineConfig.infiniteLiveAnalysis) "Live: ∞" else "Live: Timed",
+                                    color = if (engineConfig.infiniteLiveAnalysis) ChessDesignTokens.AccentGoldHighlight else ChessDesignTokens.SecondaryButtonText,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                     }
                 }
                 // Luxury Board & Style Studio launcher card
@@ -913,6 +1062,61 @@ fun EngineInfoDialog(
                         fontSize = 13.sp
                     )
                 }
+                if (playVsEngine) {
+                    Surface(
+                        color = ChessDesignTokens.SurfaceRecessed,
+                        shape = ChessDesignTokens.ButtonShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.ButtonShape)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (engineConfig.limitStrength) "Opponent Strength: ${sliderElo.roundToInt()} Elo" else "Opponent Strength: Max",
+                                    color = ChessDesignTokens.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = ChessDesignTokens.TabularStyle
+                                )
+                                Text(
+                                    text = if (engineConfig.limitStrength) "Use Max" else "Limit Elo",
+                                    color = ChessDesignTokens.AccentGreenHighlight,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable {
+                                        haptics.tap()
+                                        onToggleLimitStrength()
+                                    }
+                                )
+                            }
+                            if (engineConfig.limitStrength) {
+                                Slider(
+                                    value = sliderElo,
+                                    onValueChange = { raw ->
+                                        val stepped = ((raw / 50f).roundToInt() * 50)
+                                            .coerceIn(EngineConfig.MIN_UCI_ELO, EngineConfig.MAX_UCI_ELO)
+                                        sliderElo = stepped.toFloat()
+                                    },
+                                    onValueChangeFinished = {
+                                        onSetUciElo(sliderElo.roundToInt())
+                                    },
+                                    valueRange = EngineConfig.MIN_UCI_ELO.toFloat()..EngineConfig.MAX_UCI_ELO.toFloat(),
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = ChessDesignTokens.AccentGreen,
+                                        activeTrackColor = ChessDesignTokens.AccentGreen,
+                                        inactiveTrackColor = Color(0xFF42434A)
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
                 TactileBevelButton(
                     onClick = {
                         onReAnalyze()
@@ -925,11 +1129,166 @@ fun EngineInfoDialog(
                 ) {
                     Text("Re-Analyze Full Game", color = ChessDesignTokens.TextWhite, fontWeight = FontWeight.Bold)
                 }
+                TactileBevelButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenLicenses()
+                    },
+                    isPrimary = false,
+                    height = 38.dp,
+                    bevelDepth = 2.dp,
+                    borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Open-Source Licenses (GPLv3 & Stockfish)",
+                        color = ChessDesignTokens.TextSecondary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp
+                    )
+                }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Done", color = ChessDesignTokens.AccentGreenHighlight, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
+@Composable
+private fun EngineOptionChipRow(
+    label: String,
+    options: List<Pair<Int, String>>,
+    selected: Int,
+    onSelect: (Int) -> Unit
+) {
+    val haptics = rememberChessHaptics()
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            color = ChessDesignTokens.TextSecondary,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            options.forEach { (value, text) ->
+                val active = value == selected
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            if (active) ChessDesignTokens.AccentGreen.copy(alpha = 0.22f)
+                            else ChessDesignTokens.SurfaceElevated
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (active) ChessDesignTokens.AccentGreen else ChessDesignTokens.BorderSubtle,
+                            shape = RoundedCornerShape(6.dp)
+                        )
+                        .clickable {
+                            haptics.tap()
+                            onSelect(value)
+                        }
+                        .padding(vertical = 5.dp)
+                ) {
+                    Text(
+                        text = text,
+                        color = if (active) ChessDesignTokens.AccentGreenHighlight else ChessDesignTokens.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        style = ChessDesignTokens.TabularStyle,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LicensesDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var showFullGpl by remember { mutableStateOf(false) }
+    val noticeText = remember(context) {
+        try {
+            context.assets.open("licenses/STOCKFISH_NOTICE.txt").bufferedReader().use { it.readText() }
+        } catch (_: Exception) {
+            "Brilliant Analyser is licensed under GNU GPL v3.0.\nStockfish chess engine Copyright (C) The Stockfish developers (GPL-3.0).\nSource: https://github.com/official-stockfish/Stockfish"
+        }
+    }
+    val gplText = remember(context, showFullGpl) {
+        if (!showFullGpl) "" else try {
+            context.assets.open("licenses/GPL-3.0.txt").bufferedReader().use { it.readText() }
+        } catch (_: Exception) {
+            "Full GNU GPL v3.0 text available at https://www.gnu.org/licenses/gpl-3.0.txt"
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ChessDesignTokens.SurfaceElevated,
+        titleContentColor = ChessDesignTokens.TextPrimary,
+        shape = ChessDesignTokens.CardShape,
+        title = {
+            Text("Licenses & Stockfish (GPLv3)", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+        },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = noticeText,
+                    color = ChessDesignTokens.TextPrimary,
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                TactileBevelButton(
+                    onClick = { showFullGpl = !showFullGpl },
+                    isPrimary = false,
+                    height = 36.dp,
+                    bevelDepth = 2.dp,
+                    borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (showFullGpl) "Hide Full GPL-3.0 License Text" else "View Full GPL-3.0 License Text",
+                        color = ChessDesignTokens.AccentGreenHighlight,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (showFullGpl && gplText.isNotEmpty()) {
+                    Surface(
+                        color = ChessDesignTokens.SurfaceRecessed,
+                        shape = ChessDesignTokens.ButtonShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.ButtonShape)
+                    ) {
+                        Text(
+                            text = gplText,
+                            color = ChessDesignTokens.TextSecondary,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = ChessDesignTokens.AccentGreenHighlight, fontWeight = FontWeight.Bold)
             }
         }
     )
@@ -1163,15 +1522,23 @@ fun SavedGamesDialog(
 ) {
     val haptics = rememberChessHaptics()
     var filter by remember { mutableStateOf(SavedGamesFilter.ALL) }
+    var searchQuery by remember { mutableStateOf("") }
     var renamingEntry by remember { mutableStateOf<SavedGameEntry?>(null) }
     var deletingEntry by remember { mutableStateOf<SavedGameEntry?>(null) }
     val dateFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
 
-    val filteredGames = remember(savedGames, filter) {
-        when (filter) {
-            SavedGamesFilter.ALL -> savedGames
-            SavedGamesFilter.PGN -> savedGames.filter { it.source == SavedGameSource.PGN_IMPORT }
-            SavedGamesFilter.SCANS -> savedGames.filter { it.source == SavedGameSource.BOARD_SCAN }
+    val filteredGames = remember(savedGames, filter, searchQuery) {
+        val q = searchQuery.trim().lowercase(Locale.US)
+        savedGames.filter { entry ->
+            val matchesFilter = when (filter) {
+                SavedGamesFilter.ALL -> true
+                SavedGamesFilter.PGN -> entry.source == SavedGameSource.PGN_IMPORT
+                SavedGamesFilter.SCANS -> entry.source == SavedGameSource.BOARD_SCAN
+            }
+            val matchesQuery = q.isEmpty() ||
+                entry.title.lowercase(Locale.US).contains(q) ||
+                entry.subtitle.lowercase(Locale.US).contains(q)
+            matchesFilter && matchesQuery
         }
     }
 
@@ -1186,6 +1553,26 @@ fun SavedGamesDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (savedGames.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        placeholder = {
+                            Text("Search saved games…", color = ChessDesignTokens.TextMuted, fontSize = 12.sp)
+                        },
+                        colors = TextFieldDefaults.outlinedTextFieldColors(
+                            focusedBorderColor = ChessDesignTokens.AccentGreen,
+                            unfocusedBorderColor = ChessDesignTokens.BorderSubtle,
+                            cursorColor = ChessDesignTokens.AccentGreenHighlight,
+                            containerColor = ChessDesignTokens.SurfaceRecessed
+                        ),
+                        shape = ChessDesignTokens.ButtonShape,
+                        modifier = Modifier.fillMaxWidth(),
+                        textStyle = androidx.compose.ui.text.TextStyle(
+                            color = ChessDesignTokens.TextPrimary,
+                            fontSize = 13.sp
+                        )
+                    )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -1301,11 +1688,19 @@ fun SavedGamesDialog(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
+                                        val accTag = if (entry.whiteAccuracy != null && entry.blackAccuracy != null) {
+                                            val w = String.format(Locale.US, "%.1f", entry.whiteAccuracy)
+                                            val b = String.format(Locale.US, "%.1f", entry.blackAccuracy)
+                                            val dTag = entry.reviewedDepth?.let { " d$it" } ?: ""
+                                            " • W $w% / B $b%$dTag"
+                                        } else ""
                                         Text(
-                                            text = if (entry.isFlipped) "$dateText • Black at bottom" else dateText,
-                                            color = ChessDesignTokens.TextMuted,
+                                            text = (if (entry.isFlipped) "$dateText • Black at bottom" else dateText) + accTag,
+                                            color = if (accTag.isNotEmpty()) ChessDesignTokens.AccentGreenHighlight else ChessDesignTokens.TextMuted,
                                             fontSize = 10.5.sp,
-                                            style = ChessDesignTokens.TabularStyle
+                                            style = ChessDesignTokens.TabularStyle,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
 

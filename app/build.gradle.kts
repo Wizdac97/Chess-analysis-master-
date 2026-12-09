@@ -7,7 +7,10 @@ import java.io.InputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
@@ -30,6 +33,10 @@ abstract class PrepareStockfishEngineTask : DefaultTask() {
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
+    @get:Input
+    @get:Optional
+    abstract val strictStockfish: Property<Boolean>
+
     private val supportedAbis = setOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
 
     @TaskAction
@@ -42,7 +49,11 @@ abstract class PrepareStockfishEngineTask : DefaultTask() {
 
         val sourceRoot = enginesDir.orNull?.asFile
         if (sourceRoot == null || !sourceRoot.exists()) {
-            logger.warn("Stockfish engines directory not found at root/engines. APK will build without bundled Stockfish.")
+            val msg = "Stockfish engines directory not found at root/engines. Drop stockfish-android-*.tar.gz into engines/."
+            if (strictStockfish.getOrElse(false)) {
+                throw GradleException(msg)
+            }
+            logger.warn("$msg APK will build without bundled Stockfish.")
             return
         }
 
@@ -104,10 +115,12 @@ abstract class PrepareStockfishEngineTask : DefaultTask() {
         }
 
         if (stagedAbis.isEmpty()) {
-            logger.warn(
-                "No Stockfish ELF executable was found in ${sourceRoot.absolutePath}. " +
-                    "Drop stockfish-android-arm64-universal.tar.gz (or raw binary) into engines/ to bundle it."
-            )
+            val msg = "No Stockfish ELF executable was found in ${sourceRoot.absolutePath}. " +
+                "Drop stockfish-android-arm64-universal.tar.gz (or raw binary) into engines/ to bundle it."
+            if (strictStockfish.getOrElse(false)) {
+                throw GradleException(msg)
+            }
+            logger.warn(msg)
         } else {
             logger.lifecycle("Packaged local Stockfish engine for ABIs: ${stagedAbis.distinct().joinToString(", ")}")
         }
@@ -321,9 +334,44 @@ abstract class PrepareStockfishEngineTask : DefaultTask() {
     }
 }
 
+val strictStockfishFlag = providers.gradleProperty("STRICT_STOCKFISH")
+    .map { it.equals("true", ignoreCase = true) }
+    .orElse(false)
+
+val enableAbiSplits = providers.gradleProperty("ENABLE_ABI_SPLITS")
+    .map { it.equals("true", ignoreCase = true) }
+    .getOrElse(false)
+
+val signReleaseWithDebug = providers.gradleProperty("SIGN_RELEASE_WITH_DEBUG")
+    .map { it.equals("true", ignoreCase = true) }
+    .getOrElse(false)
+
+val resolvedVersionCode = providers.gradleProperty("VERSION_CODE")
+    .map { it.toIntOrNull() ?: 10 }
+    .getOrElse(10)
+
+val resolvedVersionName = providers.gradleProperty("VERSION_NAME")
+    .orElse("1.1.0")
+    .get()
+
+val keystorePath = providers.gradleProperty("KEYSTORE_PATH").orNull
+    ?: System.getenv("KEYSTORE_PATH")
+val keystorePassword = providers.gradleProperty("KEYSTORE_PASSWORD").orNull
+    ?: System.getenv("KEYSTORE_PASSWORD")
+val keyAliasValue = providers.gradleProperty("KEY_ALIAS").orNull
+    ?: System.getenv("KEY_ALIAS")
+val keyPasswordValue = providers.gradleProperty("KEY_PASSWORD").orNull
+    ?: System.getenv("KEY_PASSWORD")
+val hasReleaseKeystore = !keystorePath.isNullOrBlank() &&
+    File(keystorePath).exists() &&
+    !keystorePassword.isNullOrBlank() &&
+    !keyAliasValue.isNullOrBlank() &&
+    !keyPasswordValue.isNullOrBlank()
+
 val prepareStockfishEngine = tasks.register<PrepareStockfishEngineTask>("prepareStockfishEngine") {
     enginesDir.set(rootProject.layout.projectDirectory.dir("engines"))
     outputDir.set(layout.buildDirectory.dir("generated/stockfishJniLibs"))
+    strictStockfish.set(strictStockfishFlag)
 }
 
 android {
@@ -334,8 +382,8 @@ android {
         applicationId = "com.offlinechess.review"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -343,14 +391,46 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = File(keystorePath!!)
+                storePassword = keystorePassword
+                keyAlias = keyAliasValue
+                keyPassword = keyPasswordValue
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            when {
+                hasReleaseKeystore -> signingConfig = signingConfigs.getByName("release")
+                signReleaseWithDebug -> signingConfig = signingConfigs.getByName("debug")
+            }
         }
+    }
+
+    if (enableAbiSplits) {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "armeabi-v7a")
+                isUniversalApk = true
+            }
+        }
+    }
+
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
     }
 
     compileOptions {

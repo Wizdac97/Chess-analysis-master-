@@ -66,10 +66,14 @@ import com.offlinechess.review.analysis.MoveClassifier
 import com.offlinechess.review.analysis.MoveEvaluationResult
 import com.offlinechess.review.chess.ChessPosition
 import com.offlinechess.review.chess.PieceColor
+import com.offlinechess.review.engine.EngineLine
 import com.offlinechess.review.engine.PositionEvaluation
+import com.offlinechess.review.engine.StockfishUciGuard
+import com.offlinechess.review.engine.WdlProbabilities
 import com.offlinechess.review.ui.render.AndroidRenderSurface
 import com.offlinechess.review.ui.render.CoachAvatarArtwork
 import com.offlinechess.review.ui.render.CoachMood
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.cos
@@ -769,11 +773,173 @@ private fun coachHeadline(classification: MoveClassification): String = when (cl
     MoveClassification.BLUNDER -> "Blunder"
 }
 
+/**
+ * Compact collapsible MultiPV candidate lines strip showing top 1–3 Stockfish lines
+ * with evaluation pills, depth/infinite indicator, optional WDL bar, and tap-to-play.
+ */
+@Composable
+fun EngineLinesPanel(
+    liveEval: PositionEvaluation,
+    position: ChessPosition,
+    isInfinite: Boolean,
+    maxLines: Int,
+    onPlayUciMove: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lines = liveEval.lines.take(maxLines.coerceIn(1, 3))
+    if (lines.isEmpty()) return
+    val haptics = rememberChessHaptics()
+
+    Surface(
+        color = ChessDesignTokens.SurfaceRecessed,
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .border(0.75.dp, ChessDesignTokens.BorderSubtle, RoundedCornerShape(8.dp))
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val depthTag = if (isInfinite) "∞ d${liveEval.depth}" else "d${liveEval.depth}"
+                Text(
+                    text = "${liveEval.engineName} • $depthTag",
+                    color = ChessDesignTokens.TextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = ChessDesignTokens.TabularStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                val wdl = lines.firstOrNull()?.wdlWhite
+                if (wdl != null) {
+                    CompactWdlBar(wdl = wdl)
+                }
+            }
+
+            lines.forEach { line ->
+                val sanPreview = remember(line.pvUci, position) {
+                    formatPvSanPreview(position, line.pvUci, maxPlies = 6)
+                }
+                val firstMove = line.bestMoveUci
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(ChessDesignTokens.SurfaceElevated.copy(alpha = 0.65f))
+                        .clickable(enabled = firstMove != null) {
+                            if (firstMove != null) {
+                                haptics.tap()
+                                onPlayUciMove(firstMove)
+                            }
+                        }
+                        .padding(horizontal = 6.dp, vertical = 3.5.dp)
+                ) {
+                    val whiteGood = (line.mateWhite != null && line.mateWhite > 0) ||
+                        (line.mateWhite == null && (line.scoreCpWhite ?: 0) >= 0)
+                    Surface(
+                        color = if (whiteGood) Color(0xFFECEAE4) else Color(0xFF2B2926),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            text = line.formatScore(),
+                            color = if (whiteGood) ChessDesignTokens.BgApp else ChessDesignTokens.TextPrimary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            style = ChessDesignTokens.TabularStyle,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                    Text(
+                        text = sanPreview.ifBlank { line.pvUci.take(5).joinToString(" ") },
+                        color = if (line.multiPvIndex == 1) ChessDesignTokens.TextPrimary else ChessDesignTokens.TextSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (line.multiPvIndex == 1) FontWeight.SemiBold else FontWeight.Normal,
+                        style = ChessDesignTokens.TabularStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactWdlBar(wdl: WdlProbabilities) {
+    val total = (wdl.winPerMille + wdl.drawPerMille + wdl.lossPerMille).coerceAtLeast(1).toFloat()
+    val wFrac = (wdl.winPerMille / total).coerceIn(0f, 1f)
+    val dFrac = (wdl.drawPerMille / total).coerceIn(0f, 1f)
+    val lFrac = (1f - wFrac - dFrac).coerceIn(0f, 1f)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(
+            text = "${(wFrac * 100).toInt()}/${(dFrac * 100).toInt()}/${(lFrac * 100).toInt()}",
+            color = ChessDesignTokens.TextMuted,
+            fontSize = 9.5.sp,
+            style = ChessDesignTokens.TabularStyle
+        )
+        Row(
+            modifier = Modifier
+                .width(54.dp)
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .border(0.5.dp, ChessDesignTokens.BorderSubtle, RoundedCornerShape(3.dp))
+        ) {
+            if (wFrac > 0.01f) {
+                Box(modifier = Modifier.weight(wFrac).fillMaxHeight().background(ChessDesignTokens.EvalWhiteBar))
+            }
+            if (dFrac > 0.01f) {
+                Box(modifier = Modifier.weight(dFrac).fillMaxHeight().background(Color(0xFF8B8882)))
+            }
+            if (lFrac > 0.01f) {
+                Box(modifier = Modifier.weight(lFrac).fillMaxHeight().background(Color(0xFF2B2926)))
+            }
+        }
+    }
+}
+
+private fun formatPvSanPreview(startPos: ChessPosition, pvUci: List<String>, maxPlies: Int): String {
+    val steps = StockfishUciGuard.simulateValidPv(startPos, pvUci, maxPlies = maxPlies)
+    if (steps.isEmpty()) return ""
+    val tokens = ArrayList<String>(steps.size)
+    var cur = startPos
+    for ((idx, pair) in steps.withIndex()) {
+        val (move, nextPos) = pair
+        val san = cur.moveToSan(move)
+        val prefix = when {
+            cur.sideToMove == PieceColor.WHITE -> "${cur.fullMoveNumber}."
+            idx == 0 -> "${cur.fullMoveNumber}..."
+            else -> ""
+        }
+        tokens += "$prefix$san"
+        cur = nextPos
+    }
+    return tokens.joinToString(" ")
+}
+
 private fun formatCompactEval(cpWhite: Int?, mateWhite: Int?): String {
     if (mateWhite != null) {
         return "M${abs(mateWhite)}"
     }
     val cp = cpWhite ?: return "0.0"
     val pawns = abs(cp) / 100.0
-    return if (pawns >= 10.0) "%.0f".format(pawns) else "%.1f".format(pawns)
+    return if (pawns >= 10.0) {
+        String.format(Locale.US, "%.0f", pawns)
+    } else {
+        String.format(Locale.US, "%.1f", pawns)
+    }
 }

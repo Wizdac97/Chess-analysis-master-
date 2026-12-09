@@ -1,8 +1,12 @@
 package com.offlinechess.review.pgn
 
+import com.offlinechess.review.analysis.GameReviewSummary
+import com.offlinechess.review.analysis.MoveClassification
+import com.offlinechess.review.analysis.MoveEvaluationResult
 import com.offlinechess.review.chess.ChessPosition
 import com.offlinechess.review.chess.PieceColor
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 
 enum class SavedGameSource(val badgeLabel: String) {
@@ -21,12 +25,23 @@ data class SavedGameEntry(
     val initialFen: String,
     val isFlipped: Boolean = false,
     val plyCount: Int = 0,
-    val sideToMoveChar: String = "w"
+    val sideToMoveChar: String = "w",
+    val whiteAccuracy: Double? = null,
+    val blackAccuracy: Double? = null,
+    val reviewedDepth: Int? = null
+)
+
+data class CachedGameReview(
+    val depth: Int,
+    val engineName: String,
+    val evaluations: List<MoveEvaluationResult>,
+    val cpTimeline: Map<Int, Int?>,
+    val mateTimeline: Map<Int, Int?>
 )
 
 /**
  * Converts parsed or interactive chess games/positions (including scanned boards with custom FENs
- * and optional played analysis moves) into standard PGN text for offline persistence.
+ * and optional played analysis moves) into standard PGN text for offline persistence & sharing.
  */
 object PgnSerializer {
 
@@ -85,6 +100,48 @@ object PgnSerializer {
         appendMoveSequence(tokens, moves)
         tokens += result.ifBlank { "*" }
         sb.append(tokens.joinToString(" "))
+        return sb.toString()
+    }
+
+    fun formatShareableReport(
+        whitePlayer: String,
+        blackPlayer: String,
+        resultTag: String,
+        openingLabel: String?,
+        engineName: String,
+        depth: Int,
+        summary: GameReviewSummary?,
+        pgn: String
+    ): String {
+        val sb = StringBuilder()
+        sb.append("Brilliant Analyser — Game Report\n")
+        sb.append("$whitePlayer vs $blackPlayer ($resultTag)\n")
+        if (!openingLabel.isNullOrBlank()) {
+            sb.append("Opening: $openingLabel\n")
+        }
+        sb.append("Engine: $engineName (depth $depth)\n")
+        if (summary != null) {
+            val wAcc = String.format(Locale.US, "%.1f%%", summary.whiteAccuracy)
+            val bAcc = String.format(Locale.US, "%.1f%%", summary.blackAccuracy)
+            sb.append("Accuracy: White $wAcc | Black $bAcc\n")
+            val highlightOrder = listOf(
+                MoveClassification.BRILLIANT,
+                MoveClassification.GREAT,
+                MoveClassification.BEST,
+                MoveClassification.INACCURACY,
+                MoveClassification.MISTAKE,
+                MoveClassification.MISS,
+                MoveClassification.BLUNDER
+            )
+            for (cls in highlightOrder) {
+                val w = summary.whiteCounts[cls] ?: 0
+                val b = summary.blackCounts[cls] ?: 0
+                if (w > 0 || b > 0) {
+                    sb.append("  ${cls.displayName}: $w / $b\n")
+                }
+            }
+        }
+        sb.append('\n').append(pgn)
         return sb.toString()
     }
 
@@ -222,7 +279,8 @@ object PgnSerializer {
 }
 
 /**
- * Pure-Kotlin JSON persistence layer for saved PGN imports and scanned board positions.
+ * Pure-Kotlin JSON persistence layer for saved PGN imports, scanned board positions,
+ * and per-game cached Stockfish review results so reopening reviewed games is instantaneous.
  * Writes atomically via a temporary file so interrupted writes never corrupt saved entries.
  */
 class SavedGamesRepository(
@@ -230,16 +288,11 @@ class SavedGamesRepository(
     private val maxEntries: Int = 200
 ) {
     private val lock = Any()
+    private val reviewsDir: File
+        get() = File(storageFile.parentFile ?: File("."), "saved_reviews_v1")
 
     fun loadAll(): List<SavedGameEntry> = synchronized(lock) {
-        if (!storageFile.exists()) return emptyList()
-        return try {
-            val raw = storageFile.readText(Charsets.UTF_8)
-            if (raw.isBlank()) emptyList() else SavedGamesJsonCodec.decodeList(raw)
-                .sortedByDescending { it.savedAtEpochMs }
-        } catch (_: Exception) {
-            emptyList()
-        }
+        loadAllLocked()
     }
 
     fun saveOrUpdate(entry: SavedGameEntry): List<SavedGameEntry> = synchronized(lock) {
@@ -250,11 +303,14 @@ class SavedGamesRepository(
         } else {
             current.add(0, entry)
         }
-        val normalized = current
-            .sortedByDescending { it.savedAtEpochMs }
-            .take(maxEntries)
-        writeAllLocked(normalized)
-        normalized
+        val sorted = current.sortedByDescending { it.savedAtEpochMs }
+        val kept = sorted.take(maxEntries)
+        val evicted = sorted.drop(maxEntries)
+        for (old in evicted) {
+            reviewFileFor(old.id).delete()
+        }
+        writeAllLocked(kept)
+        kept
     }
 
     fun rename(id: String, newTitle: String): List<SavedGameEntry> = synchronized(lock) {
@@ -270,10 +326,43 @@ class SavedGamesRepository(
     fun delete(id: String): List<SavedGameEntry> = synchronized(lock) {
         val updated = loadAllLocked().filterNot { it.id == id }
         writeAllLocked(updated)
+        reviewFileFor(id).delete()
         updated
     }
 
+    fun saveCachedReview(gameId: String, review: CachedGameReview) = synchronized(lock) {
+        try {
+            val dir = reviewsDir
+            if (!dir.exists()) dir.mkdirs()
+            val target = reviewFileFor(gameId)
+            val encoded = SavedGamesJsonCodec.encodeReview(review)
+            val tmp = File(dir, "${target.name}.tmp")
+            tmp.writeText(encoded, Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                target.writeText(encoded, Charsets.UTF_8)
+                tmp.delete()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadCachedReview(gameId: String): CachedGameReview? = synchronized(lock) {
+        val target = reviewFileFor(gameId)
+        if (!target.exists()) return null
+        return try {
+            val raw = target.readText(Charsets.UTF_8)
+            if (raw.isBlank()) null else SavedGamesJsonCodec.decodeReview(raw)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun newId(): String = UUID.randomUUID().toString()
+
+    private fun reviewFileFor(id: String): File {
+        val safeId = id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        return File(reviewsDir, "$safeId.json")
+    }
 
     private fun loadAllLocked(): List<SavedGameEntry> {
         if (!storageFile.exists()) return emptyList()
@@ -319,6 +408,15 @@ internal object SavedGamesJsonCodec {
             sb.append("\"isFlipped\":").append(e.isFlipped).append(',')
             sb.append("\"plyCount\":").append(e.plyCount).append(',')
             appendStrField(sb, "sideToMoveChar", e.sideToMoveChar)
+            if (e.whiteAccuracy != null) {
+                sb.append(",\"whiteAccuracy\":").append(String.format(Locale.US, "%.2f", e.whiteAccuracy))
+            }
+            if (e.blackAccuracy != null) {
+                sb.append(",\"blackAccuracy\":").append(String.format(Locale.US, "%.2f", e.blackAccuracy))
+            }
+            if (e.reviewedDepth != null) {
+                sb.append(",\"reviewedDepth\":").append(e.reviewedDepth)
+            }
             sb.append('}')
         }
         sb.append(']')
@@ -345,13 +443,129 @@ internal object SavedGamesJsonCodec {
                 initialFen = initialFen,
                 isFlipped = obj["isFlipped"] as? Boolean ?: false,
                 plyCount = (obj["plyCount"] as? Number)?.toInt() ?: 0,
-                sideToMoveChar = (obj["sideToMoveChar"] as? String)?.ifBlank { null } ?: "w"
+                sideToMoveChar = (obj["sideToMoveChar"] as? String)?.ifBlank { null } ?: "w",
+                whiteAccuracy = (obj["whiteAccuracy"] as? Number)?.toDouble(),
+                blackAccuracy = (obj["blackAccuracy"] as? Number)?.toDouble(),
+                reviewedDepth = (obj["reviewedDepth"] as? Number)?.toInt()
             )
         }
     }
 
+    fun encodeReview(review: CachedGameReview): String {
+        val sb = StringBuilder()
+        sb.append('{')
+        sb.append("\"depth\":").append(review.depth).append(',')
+        appendStrField(sb, "engineName", review.engineName); sb.append(',')
+
+        sb.append("\"evaluations\":[")
+        review.evaluations.forEachIndexed { idx, e ->
+            if (idx > 0) sb.append(',')
+            sb.append('{')
+            sb.append("\"ply\":").append(e.ply).append(',')
+            appendStrField(sb, "san", e.san); sb.append(',')
+            appendStrField(sb, "uci", e.uci); sb.append(',')
+            sb.append("\"isWhiteMove\":").append(e.isWhiteMove).append(',')
+            appendStrField(sb, "classification", e.classification.name); sb.append(',')
+            sb.append("\"winProbBeforeMover\":").append(e.winProbBeforeMover).append(',')
+            sb.append("\"winProbAfterMover\":").append(e.winProbAfterMover).append(',')
+            sb.append("\"winProbLoss\":").append(e.winProbLoss).append(',')
+            sb.append("\"evalDepth\":").append(e.evalDepth).append(',')
+            sb.append("\"scoreCpWhiteAfter\":").append(e.scoreCpWhiteAfter ?: "null").append(',')
+            sb.append("\"mateWhiteAfter\":").append(e.mateWhiteAfter ?: "null").append(',')
+            appendNullableStrField(sb, "bestMoveUci", e.bestMoveUci); sb.append(',')
+            appendNullableStrField(sb, "bestMoveSan", e.bestMoveSan); sb.append(',')
+            appendStrField(sb, "explanation", e.explanation); sb.append(',')
+            sb.append("\"moveAccuracy\":").append(e.moveAccuracy).append(',')
+            appendStringListField(sb, "bestPvUci", e.bestPvUci); sb.append(',')
+            appendStringListField(sb, "refutationPvUci", e.refutationPvUci)
+            sb.append('}')
+        }
+        sb.append("],")
+
+        sb.append("\"cpTimeline\":{")
+        review.cpTimeline.entries.forEachIndexed { idx, (ply, cp) ->
+            if (idx > 0) sb.append(',')
+            sb.append('"').append(ply).append("\":").append(cp ?: "null")
+        }
+        sb.append("},")
+
+        sb.append("\"mateTimeline\":{")
+        review.mateTimeline.entries.forEachIndexed { idx, (ply, mate) ->
+            if (idx > 0) sb.append(',')
+            sb.append('"').append(ply).append("\":").append(mate ?: "null")
+        }
+        sb.append("}}")
+        return sb.toString()
+    }
+
+    fun decodeReview(json: String): CachedGameReview? {
+        val root = Parser(json).parseValue() as? Map<*, *> ?: return null
+        val depth = (root["depth"] as? Number)?.toInt() ?: return null
+        val engineName = (root["engineName"] as? String) ?: "Stockfish"
+        val rawEvals = root["evaluations"] as? List<*> ?: return null
+        val evals = rawEvals.mapNotNull { item ->
+            val obj = item as? Map<*, *> ?: return@mapNotNull null
+            val ply = (obj["ply"] as? Number)?.toInt() ?: return@mapNotNull null
+            val san = obj["san"] as? String ?: return@mapNotNull null
+            val uci = obj["uci"] as? String ?: return@mapNotNull null
+            val isWhite = obj["isWhiteMove"] as? Boolean ?: return@mapNotNull null
+            val clsName = obj["classification"] as? String ?: return@mapNotNull null
+            val cls = MoveClassification.values().firstOrNull { it.name == clsName } ?: return@mapNotNull null
+            MoveEvaluationResult(
+                ply = ply,
+                san = san,
+                uci = uci,
+                isWhiteMove = isWhite,
+                classification = cls,
+                winProbBeforeMover = (obj["winProbBeforeMover"] as? Number)?.toDouble() ?: 0.5,
+                winProbAfterMover = (obj["winProbAfterMover"] as? Number)?.toDouble() ?: 0.5,
+                winProbLoss = (obj["winProbLoss"] as? Number)?.toDouble() ?: 0.0,
+                evalDepth = (obj["evalDepth"] as? Number)?.toInt() ?: depth,
+                scoreCpWhiteAfter = (obj["scoreCpWhiteAfter"] as? Number)?.toInt(),
+                mateWhiteAfter = (obj["mateWhiteAfter"] as? Number)?.toInt(),
+                bestMoveUci = obj["bestMoveUci"] as? String,
+                bestMoveSan = obj["bestMoveSan"] as? String,
+                explanation = (obj["explanation"] as? String) ?: "",
+                moveAccuracy = (obj["moveAccuracy"] as? Number)?.toDouble() ?: 100.0,
+                bestPvUci = (obj["bestPvUci"] as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+                refutationPvUci = (obj["refutationPvUci"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+            )
+        }
+        val cpMap = LinkedHashMap<Int, Int?>()
+        (root["cpTimeline"] as? Map<*, *>)?.forEach { (k, v) ->
+            val ply = (k as? String)?.toIntOrNull() ?: return@forEach
+            cpMap[ply] = (v as? Number)?.toInt()
+        }
+        val mateMap = LinkedHashMap<Int, Int?>()
+        (root["mateTimeline"] as? Map<*, *>)?.forEach { (k, v) ->
+            val ply = (k as? String)?.toIntOrNull() ?: return@forEach
+            mateMap[ply] = (v as? Number)?.toInt()
+        }
+        return CachedGameReview(
+            depth = depth,
+            engineName = engineName,
+            evaluations = evals,
+            cpTimeline = cpMap,
+            mateTimeline = mateMap
+        )
+    }
+
     private fun appendStrField(sb: StringBuilder, key: String, value: String) {
         sb.append('"').append(escapeJson(key)).append("\":\"").append(escapeJson(value)).append('"')
+    }
+
+    private fun appendNullableStrField(sb: StringBuilder, key: String, value: String?) {
+        sb.append('"').append(escapeJson(key)).append("\":")
+        if (value == null) sb.append("null") else sb.append('"').append(escapeJson(value)).append('"')
+    }
+
+    private fun appendStringListField(sb: StringBuilder, key: String, values: List<String>) {
+        sb.append('"').append(escapeJson(key)).append("\":[")
+        values.forEachIndexed { idx, v ->
+            if (idx > 0) sb.append(',')
+            sb.append('"').append(escapeJson(v)).append('"')
+        }
+        sb.append(']')
     }
 
     private fun escapeJson(s: String): String {
@@ -366,7 +580,7 @@ internal object SavedGamesJsonCodec {
                 '\b' -> sb.append("\\b")
                 '\u000C' -> sb.append("\\f")
                 else -> if (ch.code < 0x20) {
-                    sb.append(String.format("\\u%04x", ch.code))
+                    sb.append(String.format(Locale.US, "\\u%04x", ch.code))
                 } else {
                     sb.append(ch)
                 }
@@ -380,15 +594,16 @@ internal object SavedGamesJsonCodec {
 
         fun parseValue(): Any? {
             skipWs()
-            if (pos >= src.length) return null
-            return when (src[pos]) {
+            if (pos >= src.length) throw IllegalArgumentException("Unexpected end of JSON")
+            return when (val ch = src[pos]) {
                 '{' -> parseObject()
                 '[' -> parseArray()
                 '"' -> parseString()
                 't' -> consumeLiteral("true", true)
                 'f' -> consumeLiteral("false", false)
                 'n' -> consumeLiteral("null", null)
-                else -> parseNumber()
+                '-', in '0'..'9' -> parseNumber()
+                else -> throw IllegalArgumentException("Unexpected JSON char '$ch' at $pos")
             }
         }
 
@@ -402,17 +617,25 @@ internal object SavedGamesJsonCodec {
             }
             while (pos < src.length) {
                 skipWs()
+                if (pos >= src.length || src[pos] != '"') {
+                    throw IllegalArgumentException("Expected JSON string key at $pos")
+                }
                 val key = parseString()
                 skipWs()
-                if (pos < src.length && src[pos] == ':') pos++
+                if (pos >= src.length || src[pos] != ':') {
+                    throw IllegalArgumentException("Expected ':' after key at $pos")
+                }
+                pos++
                 val value = parseValue()
                 map[key] = value
                 skipWs()
                 if (pos < src.length && src[pos] == ',') {
                     pos++
-                } else {
-                    if (pos < src.length && src[pos] == '}') pos++
+                } else if (pos < src.length && src[pos] == '}') {
+                    pos++
                     break
+                } else {
+                    throw IllegalArgumentException("Expected ',' or '}' at $pos")
                 }
             }
             return map
@@ -431,20 +654,25 @@ internal object SavedGamesJsonCodec {
                 skipWs()
                 if (pos < src.length && src[pos] == ',') {
                     pos++
-                } else {
-                    if (pos < src.length && src[pos] == ']') pos++
+                } else if (pos < src.length && src[pos] == ']') {
+                    pos++
                     break
+                } else {
+                    throw IllegalArgumentException("Expected ',' or ']' at $pos")
                 }
             }
             return list
         }
 
         private fun parseString(): String {
-            if (pos < src.length && src[pos] == '"') pos++
+            if (pos >= src.length || src[pos] != '"') {
+                throw IllegalArgumentException("Expected '\"' at $pos")
+            }
+            pos++
             val sb = StringBuilder()
             while (pos < src.length) {
                 val ch = src[pos++]
-                if (ch == '"') break
+                if (ch == '"') return sb.toString()
                 if (ch == '\\' && pos < src.length) {
                     when (val esc = src[pos++]) {
                         '"', '\\', '/' -> sb.append(esc)
@@ -466,7 +694,7 @@ internal object SavedGamesJsonCodec {
                     sb.append(ch)
                 }
             }
-            return sb.toString()
+            throw IllegalArgumentException("Unterminated JSON string")
         }
 
         private fun parseNumber(): Number {
@@ -474,14 +702,19 @@ internal object SavedGamesJsonCodec {
             while (pos < src.length && (src[pos].isDigit() || src[pos] in "-+.eE")) {
                 pos++
             }
+            if (pos == start) {
+                throw IllegalArgumentException("Invalid JSON number at $pos")
+            }
             val token = src.substring(start, pos)
-            return token.toLongOrNull() ?: token.toDoubleOrNull() ?: 0L
+            return token.toLongOrNull() ?: token.toDoubleOrNull()
+                ?: throw IllegalArgumentException("Malformed number '$token'")
         }
 
         private fun consumeLiteral(expected: String, value: Any?): Any? {
-            if (src.startsWith(expected, pos)) {
-                pos += expected.length
+            if (!src.startsWith(expected, pos)) {
+                throw IllegalArgumentException("Expected '$expected' at $pos")
             }
+            pos += expected.length
             return value
         }
 

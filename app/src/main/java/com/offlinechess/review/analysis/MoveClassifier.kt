@@ -2,6 +2,7 @@ package com.offlinechess.review.analysis
 
 import com.offlinechess.review.chess.ChessMove
 import com.offlinechess.review.chess.ChessPosition
+import com.offlinechess.review.chess.GameStatus
 import com.offlinechess.review.chess.PieceColor
 import com.offlinechess.review.chess.PieceType
 import com.offlinechess.review.engine.EngineLine
@@ -39,6 +40,9 @@ object MoveClassifier {
 
     fun expectedPointsForLine(line: EngineLine?, perspective: PieceColor): Double {
         if (line == null) return 0.5
+        if (line.mateWhite == null && line.wdlWhite != null) {
+            return line.wdlWhite.expectedPointsFor(perspective)
+        }
         return expectedPointsFromWhiteScore(line.scoreCpWhite, line.mateWhite, perspective)
     }
 
@@ -50,7 +54,8 @@ object MoveClassifier {
         evalBefore: PositionEvaluation?,
         evalAfter: PositionEvaluation?,
         isBookMove: Boolean,
-        previousMoveToSquare: Int? = null
+        previousMoveToSquare: Int? = null,
+        gameStatusAfter: GameStatus? = null
     ): MoveEvaluationResult {
         val mover = positionBefore.sideToMove
         val positionAfter = positionBefore.applyMove(move)
@@ -59,31 +64,36 @@ object MoveClassifier {
         val legalAfter = positionAfter.legalMoves()
         val isCheckmateAfter = legalAfter.isEmpty() && positionAfter.isInCheck(positionAfter.sideToMove)
         val isStalemateAfter = legalAfter.isEmpty() && !positionAfter.isInCheck(positionAfter.sideToMove)
+        val isDrawAfter = isStalemateAfter ||
+            gameStatusAfter == GameStatus.STALEMATE ||
+            gameStatusAfter == GameStatus.INSUFFICIENT_MATERIAL ||
+            gameStatusAfter == GameStatus.FIFTY_MOVE_RULE ||
+            gameStatusAfter == GameStatus.THREEFOLD_REPETITION
 
         val cpWhiteBefore = evalBefore?.scoreCpWhite
         val mateWhiteBefore = evalBefore?.mateWhite
         val wpBefore = if (evalBefore != null && evalBefore.lines.isNotEmpty()) {
-            expectedPointsFromWhiteScore(cpWhiteBefore, mateWhiteBefore, mover)
+            expectedPointsForLine(evalBefore.topLine, mover)
         } else {
             0.5
         }
 
         val cpWhiteAfter = when {
             isCheckmateAfter -> null
-            isStalemateAfter -> 0
+            isDrawAfter -> 0
             else -> evalAfter?.scoreCpWhite
         }
         val mateWhiteAfter = when {
             isCheckmateAfter -> if (mover == PieceColor.WHITE) 1 else -1
-            isStalemateAfter -> null
+            isDrawAfter -> null
             else -> evalAfter?.mateWhite
         }
 
         val wpAfter = when {
             isCheckmateAfter -> 1.0
-            isStalemateAfter -> 0.5
+            isDrawAfter -> 0.5
             evalAfter != null && evalAfter.lines.isNotEmpty() -> {
-                expectedPointsFromWhiteScore(cpWhiteAfter, mateWhiteAfter, mover)
+                expectedPointsForLine(evalAfter.topLine, mover)
             }
             else -> wpBefore
         }

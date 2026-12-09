@@ -1,0 +1,34 @@
+Brilliant Analyser — Open-Source Licenses & Stockfish Attribution
+==================================================================
+
+This application ("Brilliant Analyser" / Offline Chess Review) is licensed under
+the GNU General Public License v3.0 (GPL-3.0).
+
+Source Code (Application):
+  https://github.com/Wizdac97/Chess-analysis-master-
+
+Bundled Chess Engine: Stockfish
+-------------------------------
+This distribution packages unmodified official Android binaries of Stockfish,
+a free and open-source UCI chess engine licensed under the GNU General Public
+License v3.0 (GPL-3.0).
+
+Copyright (C) 2004-2026 The Stockfish developers (see AUTHORS file in Stockfish
+source repository).
+
+Official Stockfish Source Code & Releases:
+  Repository : https://github.com/official-stockfish/Stockfish
+  Release Tag: sf_19 (Stockfish 19)
+  Commit SHA : edb0d9db6731067ec50ce619ff372b463bc4dd5d
+  Downloads  : https://stockfishchess.org/download/
+
+Notice of Rights (GPLv3 Section 6):
+  Stockfish is free software: you can redistribute it and/or modify it under
+  the terms of the GNU General Public License as published by the Free Software
+  Foundation, either version 3 of the License, or (at your option) any later
+  version. Stockfish is distributed in the hope that it will be useful, but
+  WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+  or FITNESS FOR A PARTICULAR PURPOSE.
+
+  The full text of the GNU General Public License v3.0 is included in this APK
+  at assets/licenses/GPL-3.0.txt and in the project root LICENSE file.

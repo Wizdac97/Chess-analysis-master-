@@ -1,5 +1,7 @@
 package com.offlinechess.review.analysis
 
+import java.util.Locale
+
 enum class MoveClassification(
     val displayName: String,
     val symbol: String,
@@ -43,7 +45,7 @@ data class MoveEvaluationResult(
         }
         val cp = scoreCpWhiteAfter ?: return "0.0"
         val sign = if (cp > 0) "+" else ""
-        return "$sign${"%.2f".format(cp / 100.0)}"
+        return "$sign${String.format(Locale.US, "%.2f", cp / 100.0)}"
     }
 }
 

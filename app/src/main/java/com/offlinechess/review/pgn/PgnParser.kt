@@ -279,12 +279,10 @@ object PgnParser {
         while (cursor[0] < tokens.size) {
             when (val tok = tokens[cursor[0]]) {
                 is Token.CloseParen -> {
+                    cursor[0]++
                     if (stopOnCloseParen) {
-                        cursor[0]++
-                    } else {
-                        cursor[0]++
+                        return nodes
                     }
-                    return nodes
                 }
                 is Token.OpenParen -> {
                     cursor[0]++

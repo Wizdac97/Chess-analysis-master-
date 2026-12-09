@@ -11,6 +11,7 @@ class ChessPosition private constructor(
     val halfMoveClock: Int,
     val fullMoveNumber: Int
 ) {
+    @Volatile
     private var cachedLegalMoves: List<ChessMove>? = null
 
     fun pieceAt(square: Int): Piece? = if (square in 0..63) board[square] else null
@@ -219,6 +220,7 @@ class ChessPosition private constructor(
             }
         }
         clean = clean.replace("(", "").replace(")", "")
+        if (clean.isEmpty()) return null
 
         var idx = 0
         val expectedType = when (clean[0]) {
@@ -518,8 +520,14 @@ class ChessPosition private constructor(
     }
 
     fun repetitionKey(): String {
-        val placementAndTurn = toFen().substringBeforeLast(' ').substringBeforeLast(' ')
-        return placementAndTurn
+        val parts = toFen().split(' ')
+        if (parts.size < 4) return toFen()
+        val epPart = if (enPassantSquare != null && legalMoves().any { it.isEnPassant }) {
+            parts[3]
+        } else {
+            "-"
+        }
+        return "${parts[0]} ${parts[1]} ${parts[2]} $epPart"
     }
 
     fun placementKey(): String = toFen().substringBefore(' ')

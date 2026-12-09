@@ -51,6 +51,7 @@ import com.offlinechess.review.chess.PieceColor
 import com.offlinechess.review.chess.PieceType
 import com.offlinechess.review.engine.EngineAvailability
 import com.offlinechess.review.ui.ChessPieceRenderer.drawPiece
+import java.util.Locale
 
 /**
  * Chess.com-style Game Report overview screen featuring:
@@ -69,11 +70,14 @@ fun GameReportScreen(
     onOpenGames: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenAppearance: (() -> Unit)? = null,
-    onSaveGame: (() -> Unit)? = null
+    onSaveGame: (() -> Unit)? = null,
+    onCancelReview: (() -> Unit)? = null,
+    onShareReport: (() -> Unit)? = null
 ) {
     val sortedResults = state.evaluationsByPly.values.sortedBy { it.ply }
     val summary: GameReviewSummary? = state.reviewSummary
     var showExtraDetails by remember { mutableStateOf(false) }
+    val activeEngineName = (state.engineAvailability as? EngineAvailability.Available)?.engineName ?: "Stockfish"
 
     Column(
         modifier = Modifier
@@ -117,13 +121,31 @@ fun GameReportScreen(
                             .height(5.dp)
                             .clip(RoundedCornerShape(3.dp))
                     )
-                    Text(
-                        text = "Analyzing with Stockfish 19 (d${state.analysisSpeed.depth}): ${state.reviewProgressPly} / ${state.reviewTotalPlies} plies",
-                        color = ChessDesignTokens.AccentGreenHighlight,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        style = ChessDesignTokens.TabularStyle
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Analyzing with $activeEngineName (d${state.analysisSpeed.depth}): ${state.reviewProgressPly} / ${state.reviewTotalPlies} plies",
+                            color = ChessDesignTokens.AccentGreenHighlight,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = ChessDesignTokens.TabularStyle,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (onCancelReview != null) {
+                            Text(
+                                text = "Pause",
+                                color = ChessDesignTokens.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clickable(onClick = onCancelReview)
+                                    .padding(start = 10.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -227,7 +249,7 @@ fun GameReportScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = "%.1f".format(summary.whiteAccuracy),
+                                text = String.format(Locale.US, "%.1f", summary.whiteAccuracy),
                                 color = ChessDesignTokens.CoachBubbleText,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 18.sp,
@@ -246,7 +268,7 @@ fun GameReportScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = "%.1f".format(summary.blackAccuracy),
+                                text = String.format(Locale.US, "%.1f", summary.blackAccuracy),
                                 color = ChessDesignTokens.TextWhite,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 18.sp,
@@ -415,14 +437,34 @@ fun GameReportScreen(
             }
         }
 
-        // Sticky Bottom Prominent Green "Start Review" Tactile 3D CTA
-        Box(
+        // Sticky Bottom Prominent Green "Start Review" + Optional "Share" CTA
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .background(ChessDesignTokens.BgApp)
                 .border(0.5.dp, ChessDesignTokens.BorderSubtle.copy(alpha = 0.6f))
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
+            if (onShareReport != null && state.moves.isNotEmpty()) {
+                TactileBevelButton(
+                    onClick = onShareReport,
+                    isPrimary = false,
+                    height = 50.dp,
+                    bevelDepth = 2.5.dp,
+                    borderStroke = androidx.compose.foundation.BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "Share",
+                        color = ChessDesignTokens.TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        maxLines = 1
+                    )
+                }
+            }
             TactileBevelButton(
                 onClick = onStartReview,
                 enabled = state.moves.isNotEmpty(),
@@ -430,7 +472,7 @@ fun GameReportScreen(
                 height = 50.dp,
                 bevelDepth = 3.5.dp,
                 contentPadding = PaddingValues(vertical = 8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.weight(1f)
             ) {
                 Text(
                     text = if (state.isFullReviewRunning) "Analyzing Game…" else "Start Review",
@@ -516,8 +558,8 @@ private fun PhaseAccuracySection(results: List<MoveEvaluationResult>) {
         phases.forEach { (label, phaseMoves) ->
             val wMoves = phaseMoves.filter { it.isWhiteMove }
             val bMoves = phaseMoves.filter { !it.isWhiteMove }
-            val wText = if (wMoves.isEmpty()) "—" else "%.1f".format(wMoves.map { it.moveAccuracy }.average())
-            val bText = if (bMoves.isEmpty()) "—" else "%.1f".format(bMoves.map { it.moveAccuracy }.average())
+            val wText = if (wMoves.isEmpty()) "—" else String.format(Locale.US, "%.1f", wMoves.map { it.moveAccuracy }.average())
+            val bText = if (bMoves.isEmpty()) "—" else String.format(Locale.US, "%.1f", bMoves.map { it.moveAccuracy }.average())
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()

@@ -149,11 +149,12 @@ object TacticalPatternAnalyzer {
         if (isDirectMate || (mateForMover != null && mateForMover in 1..6)) {
             val mateIn = if (isDirectMate) 1 else mateForMover!!
             val lastStep = pvSteps.lastOrNull()
+            val posBeforeLastStep = if (pvSteps.size >= 2) pvSteps[pvSteps.lastIndex - 1].second else posBefore
             val isBackRank = isBackRankMateGeometry(posAfter, opp, movedPiece.type, move.to) ||
                 (lastStep != null && isBackRankMateGeometry(
                     lastStep.second,
                     opp,
-                    posBefore.pieceAt(lastStep.first.from)?.type ?: movedPiece.type,
+                    posBeforeLastStep.pieceAt(lastStep.first.from)?.type ?: movedPiece.type,
                     lastStep.first.to
                 ))
             if (isBackRank) {

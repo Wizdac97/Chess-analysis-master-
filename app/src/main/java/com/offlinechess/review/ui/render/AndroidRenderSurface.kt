@@ -7,10 +7,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.offlinechess.review.ui.BoardTheme
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Android Canvas implementation of [RenderSurface] used to rasterize [PieceArtwork]
@@ -123,21 +123,29 @@ class AndroidRenderSurface(private val canvas: Canvas) : RenderSurface {
  */
 object BoardTextureCache {
     private data class Key(val theme: BoardTheme, val boardPx: Int, val framePx: Int)
-    private val cache = ConcurrentHashMap<Key, ImageBitmap>()
+    private const val MAX_CACHE_KB = 16 * 1024 // 16 MiB cap across board previews & active board
+
+    private val cache = object : LruCache<Key, ImageBitmap>(MAX_CACHE_KB) {
+        override fun sizeOf(key: Key, value: ImageBitmap): Int {
+            val bytes = value.width.toLong() * value.height.toLong() * 4L
+            return (bytes / 1024L).toInt().coerceAtLeast(1)
+        }
+    }
 
     fun getCached(theme: BoardTheme, boardPx: Int, framePx: Int): ImageBitmap? {
         val fpx = if (theme.hasFrame) framePx else 0
-        return cache[Key(theme, boardPx, fpx)]
+        return synchronized(cache) { cache.get(Key(theme, boardPx, fpx)) }
+    }
+
+    fun clear() {
+        synchronized(cache) { cache.evictAll() }
     }
 
     fun getOrRender(theme: BoardTheme, boardPx: Int, framePx: Int): ImageBitmap {
         val fpx = if (theme.hasFrame) framePx else 0
         val key = Key(theme, boardPx, fpx)
-        cache[key]?.let { return it }
-
-        // Keep memory footprint disciplined when user previews many themes
-        if (cache.size > 14) {
-            cache.clear()
+        synchronized(cache) {
+            cache.get(key)?.let { return it }
         }
 
         val total = boardPx + fpx * 2
@@ -150,7 +158,9 @@ object BoardTextureCache {
         val bmp = Bitmap.createBitmap(total, total, Bitmap.Config.ARGB_8888)
         bmp.setPixels(pixels, 0, total, 0, 0, total, total)
         val image = bmp.asImageBitmap()
-        cache[key] = image
+        synchronized(cache) {
+            cache.put(key, image)
+        }
         return image
     }
 }

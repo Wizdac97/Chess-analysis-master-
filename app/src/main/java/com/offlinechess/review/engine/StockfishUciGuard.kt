@@ -159,6 +159,49 @@ object StockfishUciGuard {
     }
 
     /**
+     * Builds a safe UCI `position` command. When [initialFen] and [historyUciMoves] legally
+     * replay to the exact board state of [targetFen], emits `position fen <init> moves ...`
+     * so Stockfish accurately tracks twofold/threefold repetitions and 50-move history.
+     * Falls back cleanly to `position fen <canonicalTargetFen>` otherwise.
+     */
+    fun buildPositionCommand(
+        targetFen: String,
+        initialFen: String? = null,
+        historyUciMoves: List<String> = emptyList()
+    ): Pair<ValidatedPosition, String>? {
+        val validatedTarget = sanitizeAndValidateFen(targetFen) ?: return null
+        if (initialFen.isNullOrBlank() || historyUciMoves.isEmpty()) {
+            return validatedTarget to "position fen ${validatedTarget.canonicalFen}"
+        }
+        val validatedInit = sanitizeAndValidateFen(initialFen)
+            ?: return validatedTarget to "position fen ${validatedTarget.canonicalFen}"
+
+        var cur = validatedInit.position
+        val cleanMoves = ArrayList<String>(historyUciMoves.size)
+        for (rawMove in historyUciMoves) {
+            val uci = rawMove.trim().lowercase()
+            if (!isValidUciMoveSyntax(uci)) {
+                return validatedTarget to "position fen ${validatedTarget.canonicalFen}"
+            }
+            val parsed = cur.uciToMove(uci)
+                ?: return validatedTarget to "position fen ${validatedTarget.canonicalFen}"
+            cur = cur.applyMove(parsed)
+            cleanMoves += uci
+        }
+
+        val matchesTarget = cur.placementKey() == validatedTarget.position.placementKey() &&
+            cur.sideToMove == validatedTarget.position.sideToMove &&
+            cur.castlingRights == validatedTarget.position.castlingRights
+        if (!matchesTarget) {
+            return validatedTarget to "position fen ${validatedTarget.canonicalFen}"
+        }
+
+        val cmd = "position fen ${validatedInit.canonicalFen} moves ${cleanMoves.joinToString(" ")}"
+        val safeCmd = sanitizeUciCommand(cmd) ?: "position fen ${validatedTarget.canonicalFen}"
+        return validatedTarget to safeCmd
+    }
+
+    /**
      * Safely simulates a Stockfish PV UCI sequence on [startPos], halting cleanly at the first
      * illegal or malformed token so PV analysis never throws.
      */

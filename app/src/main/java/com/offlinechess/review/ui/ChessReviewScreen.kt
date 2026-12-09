@@ -45,6 +45,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,6 +63,8 @@ import kotlin.math.sin
 fun ChessReviewScreen(
     viewModel: ChessReviewViewModel,
     onPasteFromClipboard: () -> String?,
+    onCopyToClipboard: (label: String, text: String) -> Boolean,
+    onShareText: (title: String, text: String) -> Unit,
     onPickPgnFile: () -> Unit,
     onPickBoardImage: () -> Unit
 ) {
@@ -73,6 +77,7 @@ fun ChessReviewScreen(
     var showSamplesDialog by remember { mutableStateOf(false) }
     var showEngineDialog by remember { mutableStateOf(false) }
     var showAppearanceStudioDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
 
     val scanSession = state.boardScanSession
     if (scanSession != null) {
@@ -112,7 +117,11 @@ fun ChessReviewScreen(
             onOpenGames = { showGamesMenuDialog = true },
             onOpenAppearance = { showAppearanceStudioDialog = true },
             onOpenSettings = { showEngineDialog = true },
-            onSaveGame = { showSaveGameDialog = true }
+            onSaveGame = { showSaveGameDialog = true },
+            onCancelReview = { viewModel.cancelFullGameReview() },
+            onShareReport = {
+                onShareText("Game Report", viewModel.exportGameReportText())
+            }
         )
     } else {
         val activeNode = state.moves.getOrNull(state.currentPly - 1)
@@ -140,19 +149,46 @@ fun ChessReviewScreen(
                     onSaveGame = { showSaveGameDialog = true }
                 )
 
-                // Slim background review progress indicator
+                // Slim background review progress indicator with one-tap Pause
                 if (state.isFullReviewRunning) {
                     val progress = if (state.reviewTotalPlies > 0) {
                         state.reviewProgressPly.toFloat() / state.reviewTotalPlies.toFloat()
                     } else 0f
-                    LinearProgressIndicator(
-                        progress = progress,
-                        color = ChessDesignTokens.AccentGreen,
-                        trackColor = ChessDesignTokens.SurfaceRecessed,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                    )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        LinearProgressIndicator(
+                            progress = progress,
+                            color = ChessDesignTokens.AccentGreen,
+                            trackColor = ChessDesignTokens.SurfaceRecessed,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(ChessDesignTokens.SurfaceRecessed)
+                                .padding(horizontal = 12.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "Reviewing ${state.reviewProgressPly}/${state.reviewTotalPlies} plies (d${state.analysisSpeed.depth})…",
+                                color = ChessDesignTokens.AccentGreenHighlight,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = ChessDesignTokens.TabularStyle
+                            )
+                            Text(
+                                text = "Pause",
+                                color = ChessDesignTokens.TextSecondary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clickable { viewModel.cancelFullGameReview() }
+                                    .padding(start = 10.dp)
+                            )
+                        }
+                    }
                 }
 
                 // Engine PV Line Demonstration / Variation / Status banner pill
@@ -230,8 +266,7 @@ fun ChessReviewScreen(
                     liveEval = state.liveEval,
                     position = state.currentPosition,
                     onPlayBestMove = { bestUci ->
-                        val mv = state.currentPosition.uciToMove(bestUci)
-                        if (mv != null) viewModel.tryUserMove(mv.from, mv.to)
+                        viewModel.playUciMove(bestUci)
                     },
                     onShowRecommendedLine = if (activeEval != null && (activeEval.bestPvUci.isNotEmpty() || activeEval.bestMoveUci != null)) {
                         { viewModel.showRecommendedBestLine() }
@@ -284,6 +319,23 @@ fun ChessReviewScreen(
 
                 // 4. Compact Match & Material Summary Strip
                 MatchInfoStrip(state = state)
+
+                // 4b. MultiPV Engine Candidate Lines Strip
+                val liveEvalForPanel = state.liveEval
+                if (state.showEngineLines &&
+                    demo == null &&
+                    liveEvalForPanel != null &&
+                    liveEvalForPanel.lines.isNotEmpty()
+                ) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    EngineLinesPanel(
+                        liveEval = liveEvalForPanel,
+                        position = state.currentPosition,
+                        isInfinite = state.engineConfig.infiniteLiveAnalysis,
+                        maxLines = state.engineConfig.multiPv,
+                        onPlayUciMove = { uci -> viewModel.playUciMove(uci) }
+                    )
+                }
 
                 Spacer(modifier = Modifier.weight(0.7f))
 
@@ -369,6 +421,19 @@ fun ChessReviewScreen(
             onNewBoard = { viewModel.startNewFreeBoard() },
             onJumpToStart = { viewModel.jumpToStart() },
             onJumpToEnd = { viewModel.jumpToEnd() },
+            onCopyFen = {
+                val ok = onCopyToClipboard("FEN", viewModel.exportCurrentFen())
+                viewModel.notifyBanner(if (ok) "Copied FEN to clipboard." else "Could not copy FEN.")
+            },
+            onCopyPgn = {
+                val ok = onCopyToClipboard("PGN", viewModel.exportCurrentPgn())
+                viewModel.notifyBanner(if (ok) "Copied PGN to clipboard." else "Could not copy PGN.")
+            },
+            onSharePgn = {
+                onShareText("Chess PGN", viewModel.exportCurrentPgn())
+            },
+            onToggleAutoPlay = { viewModel.toggleAutoPlay() },
+            isAutoPlaying = state.isAutoPlaying,
             hasMoves = state.moves.isNotEmpty(),
             savedGamesCount = state.savedGames.size,
             canSaveCurrent = state.canSaveCurrentGame,
@@ -434,6 +499,8 @@ fun ChessReviewScreen(
         EngineInfoDialog(
             availability = state.engineAvailability,
             analysisSpeed = state.analysisSpeed,
+            engineConfig = state.engineConfig,
+            showEngineLines = state.showEngineLines,
             boardTheme = state.boardTheme,
             pieceSet = state.pieceSet,
             soundPack = state.soundPack,
@@ -441,6 +508,13 @@ fun ChessReviewScreen(
             isSoundEnabled = state.isSoundEnabled,
             playVsEngine = state.playVsEngine,
             onSetDepth = { viewModel.setAnalysisDepth(it) },
+            onSetThreads = { viewModel.setEngineThreads(it) },
+            onSetHashMb = { viewModel.setEngineHashMb(it) },
+            onSetMultiPv = { viewModel.setEngineMultiPv(it) },
+            onToggleInfiniteLive = { viewModel.toggleInfiniteLiveAnalysis() },
+            onToggleShowEngineLines = { viewModel.toggleShowEngineLines() },
+            onToggleLimitStrength = { viewModel.toggleLimitStrength() },
+            onSetUciElo = { viewModel.setEngineUciElo(it) },
             onCycleTheme = { viewModel.cycleBoardTheme() },
             onOpenAppearanceStudio = {
                 showEngineDialog = false
@@ -450,8 +524,13 @@ fun ChessReviewScreen(
             onToggleSound = { viewModel.toggleSound() },
             onTogglePlayVsSf = { viewModel.togglePlayVsEngine() },
             onReAnalyze = { viewModel.startFullGameReview() },
+            onOpenLicenses = { showLicensesDialog = true },
             onDismiss = { showEngineDialog = false }
         )
+    }
+
+    if (showLicensesDialog) {
+        LicensesDialog(onDismiss = { showLicensesDialog = false })
     }
 
     if (showAppearanceStudioDialog) {
@@ -504,7 +583,9 @@ internal fun ChessComTopBar(
             TactilePressBox(
                 onClick = onBack,
                 shape = CircleShape,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier
+                    .size(40.dp)
+                    .semantics { contentDescription = "Back" }
             ) {
                 Canvas(modifier = Modifier.size(20.dp)) {
                     val w = size.width
@@ -543,7 +624,9 @@ internal fun ChessComTopBar(
                     TactilePressBox(
                         onClick = onSaveGame,
                         shape = CircleShape,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier
+                            .size(40.dp)
+                            .semantics { contentDescription = if (isSaved) "Update Saved Game" else "Save Game" }
                     ) {
                         Canvas(modifier = Modifier.size(20.dp)) {
                             val w = size.width
@@ -572,7 +655,9 @@ internal fun ChessComTopBar(
                 TactilePressBox(
                     onClick = onOpenGames,
                     shape = CircleShape,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier
+                        .size(40.dp)
+                        .semantics { contentDescription = "Games and Import" }
                 ) {
                     Canvas(modifier = Modifier.size(20.dp)) {
                         val c = ChessDesignTokens.TextSecondary
@@ -597,7 +682,9 @@ internal fun ChessComTopBar(
                     TactilePressBox(
                         onClick = onOpenAppearance,
                         shape = CircleShape,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier
+                            .size(40.dp)
+                            .semantics { contentDescription = "Appearance Studio" }
                     ) {
                         // Crisp 2x2 luxury inlaid board & sparkle theme studio icon in burnished gold
                         Canvas(modifier = Modifier.size(20.dp)) {
@@ -631,7 +718,9 @@ internal fun ChessComTopBar(
                 TactilePressBox(
                     onClick = onOpenSettings,
                     shape = CircleShape,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier
+                        .size(40.dp)
+                        .semantics { contentDescription = "Engine Settings" }
                 ) {
                     Canvas(modifier = Modifier.size(20.dp)) {
                         val c = ChessDesignTokens.TextSecondary

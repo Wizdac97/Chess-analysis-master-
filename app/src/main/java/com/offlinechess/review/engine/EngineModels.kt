@@ -1,6 +1,40 @@
 package com.offlinechess.review.engine
 
 import com.offlinechess.review.chess.PieceColor
+import java.util.Locale
+
+data class EngineConfig(
+    val threads: Int = defaultThreads(),
+    val hashMb: Int = 64,
+    val multiPv: Int = 2,
+    val infiniteLiveAnalysis: Boolean = false,
+    val limitStrength: Boolean = false,
+    val uciElo: Int = 1800
+) {
+    fun normalized(): EngineConfig = copy(
+        threads = threads.coerceIn(MIN_THREADS, maxAvailableThreads()),
+        hashMb = hashMb.coerceIn(MIN_HASH_MB, MAX_HASH_MB),
+        multiPv = multiPv.coerceIn(MIN_MULTI_PV, MAX_MULTI_PV),
+        uciElo = uciElo.coerceIn(MIN_UCI_ELO, MAX_UCI_ELO)
+    )
+
+    companion object {
+        const val MIN_THREADS = 1
+        const val MAX_THREADS = 8
+        const val MIN_HASH_MB = 16
+        const val MAX_HASH_MB = 256
+        const val MIN_MULTI_PV = 1
+        const val MAX_MULTI_PV = 3
+        const val MIN_UCI_ELO = 1320
+        const val MAX_UCI_ELO = 3190
+
+        fun maxAvailableThreads(): Int =
+            Runtime.getRuntime().availableProcessors().coerceIn(MIN_THREADS, MAX_THREADS)
+
+        fun defaultThreads(): Int =
+            (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 2)
+    }
+}
 
 data class WdlProbabilities(
     val winPerMille: Int,
@@ -9,6 +43,16 @@ data class WdlProbabilities(
 ) {
     fun expectedPointsForSideToMove(): Double =
         (winPerMille + 0.5 * drawPerMille) / 1000.0
+
+    /**
+     * Computes expected points in [0.0, 1.0] for [perspective], assuming this WDL instance
+     * is normalized to White's perspective (as produced by [UciProtocolParser.parseInfoLine]).
+     */
+    fun expectedPointsFor(perspective: PieceColor): Double {
+        val total = (winPerMille + drawPerMille + lossPerMille).coerceAtLeast(1)
+        val whiteEp = (winPerMille + 0.5 * drawPerMille) / total.toDouble()
+        return (if (perspective == PieceColor.WHITE) whiteEp else 1.0 - whiteEp).coerceIn(0.0, 1.0)
+    }
 }
 
 data class EngineLine(
@@ -34,10 +78,10 @@ data class EngineLine(
         mateWhite?.let { m ->
             return if (m > 0) "M$m" else "-M${kotlin.math.abs(m)}"
         }
-        val cp = scoreCpWhite ?: return "0.0"
+        val cp = scoreCpWhite ?: return "0.00"
         val pawns = cp / 100.0
         val sign = if (cp > 0) "+" else ""
-        return "$sign${"%.2f".format(pawns)}"
+        return "$sign${String.format(Locale.US, "%.2f", pawns)}"
     }
 }
 
