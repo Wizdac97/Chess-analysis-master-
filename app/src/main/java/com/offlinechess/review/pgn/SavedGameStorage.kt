@@ -12,7 +12,9 @@ import java.util.UUID
 enum class SavedGameSource(val badgeLabel: String) {
     PGN_IMPORT("PGN"),
     BOARD_SCAN("SCAN"),
-    ANALYSIS("BOARD")
+    ANALYSIS("BOARD"),
+    CHESS_COM("CHESS.COM"),
+    LICHESS("LICHESS")
 }
 
 data class SavedGameEntry(
@@ -28,7 +30,14 @@ data class SavedGameEntry(
     val sideToMoveChar: String = "w",
     val whiteAccuracy: Double? = null,
     val blackAccuracy: Double? = null,
-    val reviewedDepth: Int? = null
+    val reviewedDepth: Int? = null,
+    val externalGameId: String? = null
+)
+
+data class OnlineUpsertResult(
+    val allEntries: List<SavedGameEntry>,
+    val addedCount: Int,
+    val alreadySavedCount: Int
 )
 
 data class CachedGameReview(
@@ -226,6 +235,16 @@ object PgnSerializer {
                 val pliesText = if (moves.size == 1) "1 ply" else "${moves.size} plies"
                 "Analysis • $pliesText"
             }
+            SavedGameSource.CHESS_COM -> {
+                val res = resultTag.ifBlank { "*" }
+                val pliesText = if (moves.size == 1) "1 ply" else "${moves.size} plies"
+                "Chess.com • $res • $pliesText"
+            }
+            SavedGameSource.LICHESS -> {
+                val res = resultTag.ifBlank { "*" }
+                val pliesText = if (moves.size == 1) "1 ply" else "${moves.size} plies"
+                "Lichess • $res • $pliesText"
+            }
         }
     }
 
@@ -285,7 +304,7 @@ object PgnSerializer {
  */
 class SavedGamesRepository(
     private val storageFile: File,
-    private val maxEntries: Int = 200
+    private val maxEntries: Int = 300
 ) {
     private val lock = Any()
     private val reviewsDir: File
@@ -311,6 +330,56 @@ class SavedGamesRepository(
         }
         writeAllLocked(kept)
         kept
+    }
+
+    /**
+     * Inserts online-synced games while skipping duplicates already present by [SavedGameEntry.externalGameId]
+     * or matching Chess.com/Lichess game URLs inside existing PGN tags. Preserves existing cached reviews
+     * and custom titles untouched.
+     */
+    fun upsertOnlineGames(incoming: List<SavedGameEntry>): OnlineUpsertResult = synchronized(lock) {
+        val current = loadAllLocked().toMutableList()
+        if (incoming.isEmpty()) {
+            return OnlineUpsertResult(current, addedCount = 0, alreadySavedCount = 0)
+        }
+
+        val knownKeys = HashSet<String>(current.size * 2)
+        for (existing in current) {
+            existing.externalGameId?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }?.let {
+                knownKeys.add(it)
+            }
+            extractCanonicalGameKeyFromPgn(existing.pgn)?.let { knownKeys.add(it) }
+        }
+
+        var added = 0
+        var skipped = 0
+        for (candidate in incoming) {
+            val primaryKey = candidate.externalGameId?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotEmpty() }
+            val pgnKey = extractCanonicalGameKeyFromPgn(candidate.pgn)
+            val alreadyPresent = (primaryKey != null && primaryKey in knownKeys) ||
+                (pgnKey != null && pgnKey in knownKeys)
+            if (alreadyPresent) {
+                skipped++
+            } else {
+                current.add(candidate)
+                if (primaryKey != null) knownKeys.add(primaryKey)
+                if (pgnKey != null) knownKeys.add(pgnKey)
+                added++
+            }
+        }
+
+        if (added == 0) {
+            return OnlineUpsertResult(current, addedCount = 0, alreadySavedCount = skipped)
+        }
+
+        val sorted = current.sortedByDescending { it.savedAtEpochMs }
+        val kept = sorted.take(maxEntries)
+        val evicted = sorted.drop(maxEntries)
+        for (old in evicted) {
+            reviewFileFor(old.id).delete()
+        }
+        writeAllLocked(kept)
+        OnlineUpsertResult(kept, addedCount = added, alreadySavedCount = skipped)
     }
 
     fun rename(id: String, newTitle: String): List<SavedGameEntry> = synchronized(lock) {
@@ -359,6 +428,24 @@ class SavedGamesRepository(
 
     fun newId(): String = UUID.randomUUID().toString()
 
+    private fun extractCanonicalGameKeyFromPgn(pgn: String): String? {
+        val lichessGameId = LICHESS_GAME_ID_TAG_REGEX.find(pgn)
+        if (lichessGameId != null) {
+            return "lichess:${lichessGameId.groupValues[1].take(8).lowercase(Locale.US)}"
+        }
+        val lichessMatch = LICHESS_SITE_REGEX.find(pgn)
+        if (lichessMatch != null) {
+            return "lichess:${lichessMatch.groupValues[1].take(8).lowercase(Locale.US)}"
+        }
+        val chessComMatch = CHESS_COM_LINK_REGEX.find(pgn)
+        if (chessComMatch != null) {
+            val type = chessComMatch.groupValues[1].lowercase(Locale.US)
+            val id = chessComMatch.groupValues[2]
+            return "chesscom:$type:$id"
+        }
+        return null
+    }
+
     private fun reviewFileFor(id: String): File {
         val safeId = id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
         return File(reviewsDir, "$safeId.json")
@@ -388,9 +475,26 @@ class SavedGamesRepository(
             tmp.delete()
         }
     }
+
+    companion object {
+        private val LICHESS_GAME_ID_TAG_REGEX = Regex(
+            """\[GameId\s+"([A-Za-z0-9]{8,12})"]""",
+            RegexOption.IGNORE_CASE
+        )
+        private val LICHESS_SITE_REGEX = Regex(
+            """\[(?:Site|Link)\s+"https?://(?:www\.)?lichess\.org/(?:game/)?([A-Za-z0-9]{8,12})[^"]*"]""",
+            RegexOption.IGNORE_CASE
+        )
+        private val CHESS_COM_LINK_REGEX = Regex(
+            """\[(?:Link|Site)\s+"https?://(?:www\.)?chess\.com/(?:game/)?(live|daily)/(?:game/)?(\d+)[^"]*"]""",
+            RegexOption.IGNORE_CASE
+        )
+    }
 }
 
 internal object SavedGamesJsonCodec {
+
+    fun parseJson(json: String): Any? = Parser(json).parseValue()
 
     fun encodeList(entries: List<SavedGameEntry>): String {
         val sb = StringBuilder()
@@ -416,6 +520,10 @@ internal object SavedGamesJsonCodec {
             }
             if (e.reviewedDepth != null) {
                 sb.append(",\"reviewedDepth\":").append(e.reviewedDepth)
+            }
+            if (!e.externalGameId.isNullOrBlank()) {
+                sb.append(',')
+                appendStrField(sb, "externalGameId", e.externalGameId)
             }
             sb.append('}')
         }
@@ -446,7 +554,8 @@ internal object SavedGamesJsonCodec {
                 sideToMoveChar = (obj["sideToMoveChar"] as? String)?.ifBlank { null } ?: "w",
                 whiteAccuracy = (obj["whiteAccuracy"] as? Number)?.toDouble(),
                 blackAccuracy = (obj["blackAccuracy"] as? Number)?.toDouble(),
-                reviewedDepth = (obj["reviewedDepth"] as? Number)?.toInt()
+                reviewedDepth = (obj["reviewedDepth"] as? Number)?.toInt(),
+                externalGameId = (obj["externalGameId"] as? String)?.ifBlank { null }
             )
         }
     }

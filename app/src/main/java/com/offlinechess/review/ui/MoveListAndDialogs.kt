@@ -244,6 +244,7 @@ private fun CarouselChevronButton(
 @Composable
 fun GamesMenuDialog(
     onDismiss: () -> Unit,
+    onOpenOnlineGames: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenImageScan: () -> Unit,
     onOpenSavedGames: () -> Unit,
@@ -260,7 +261,8 @@ fun GamesMenuDialog(
     hasMoves: Boolean,
     savedGamesCount: Int,
     canSaveCurrent: Boolean,
-    isCurrentSaved: Boolean
+    isCurrentSaved: Boolean,
+    connectedOnlineCount: Int = 0
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -275,13 +277,48 @@ fun GamesMenuDialog(
                 TactileBevelButton(
                     onClick = {
                         onDismiss()
-                        onOpenImport()
+                        onOpenOnlineGames()
                     },
                     isPrimary = true,
                     height = 44.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Import / Paste PGN or File", color = ChessDesignTokens.TextWhite, fontWeight = FontWeight.Bold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Chess.com & Lichess Games",
+                            color = ChessDesignTokens.TextWhite,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp
+                        )
+                        Surface(
+                            color = Color(0xFF143C39).copy(alpha = 0.82f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = if (connectedOnlineCount > 0) "$connectedOnlineCount Linked" else "Free",
+                                color = Color(0xFF7CFBF3),
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+                TactileBevelButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenImport()
+                    },
+                    isPrimary = false,
+                    height = 42.dp,
+                    bevelDepth = 2.dp,
+                    borderStroke = BorderStroke(1.dp, ChessDesignTokens.AccentGreen),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Import / Paste PGN, URL, or File", color = ChessDesignTokens.AccentGreenHighlight, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
                 TactileBevelButton(
                     onClick = {
@@ -291,10 +328,10 @@ fun GamesMenuDialog(
                     isPrimary = false,
                     height = 42.dp,
                     bevelDepth = 2.dp,
-                    borderStroke = BorderStroke(1.dp, ChessDesignTokens.AccentGreen),
+                    borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderGold),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Import Image / Scan Board", color = ChessDesignTokens.AccentGreenHighlight, fontWeight = FontWeight.Bold)
+                    Text("Import Image / Scan Board", color = ChessDesignTokens.AccentGoldHighlight, fontWeight = FontWeight.Bold)
                 }
                 TactileBevelButton(
                     onClick = {
@@ -504,7 +541,7 @@ fun ImportPgnDialog(
         titleContentColor = ChessDesignTokens.TextPrimary,
         shape = ChessDesignTokens.CardShape,
         title = {
-            Text("Import PGN Game", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Import PGN or Game Link", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         },
         text = {
             Column(
@@ -512,7 +549,7 @@ fun ImportPgnDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState())
             ) {
                 Text(
-                    text = "Paste a PGN from Chess.com, Lichess, or open a local .pgn file. You can also share games directly to Brilliant Analyser.",
+                    text = "Paste a PGN, a Lichess game URL (e.g. lichess.org/AbCdEfGh), a Chess.com game link, or open a local .pgn file.",
                     color = ChessDesignTokens.TextSecondary,
                     fontSize = 12.sp
                 )
@@ -556,7 +593,7 @@ fun ImportPgnDialog(
                     ),
                     placeholder = {
                         Text(
-                            "[Event \"Live Chess\"]\n1. e4 e5 2. Nf3 Nc6 ...",
+                            "[Event \"Live Chess\"]\n1. e4 e5 2. Nf3 Nc6 ...\n\nor https://lichess.org/AbCdEfGh",
                             fontSize = 12.sp,
                             color = ChessDesignTokens.TextMuted
                         )
@@ -1296,8 +1333,9 @@ fun LicensesDialog(onDismiss: () -> Unit) {
 
 private enum class SavedGamesFilter(val label: String) {
     ALL("All"),
+    ONLINE("Online"),
     PGN("PGN"),
-    SCANS("Board Scans")
+    SCANS("Scans")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1518,7 +1556,8 @@ fun SavedGamesDialog(
     onSelectGame: (SavedGameEntry) -> Unit,
     onRenameGame: (id: String, newTitle: String) -> Unit,
     onDeleteGame: (id: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenOnlineSync: (() -> Unit)? = null
 ) {
     val haptics = rememberChessHaptics()
     var filter by remember { mutableStateOf(SavedGamesFilter.ALL) }
@@ -1532,6 +1571,8 @@ fun SavedGamesDialog(
         savedGames.filter { entry ->
             val matchesFilter = when (filter) {
                 SavedGamesFilter.ALL -> true
+                SavedGamesFilter.ONLINE -> entry.source == SavedGameSource.CHESS_COM ||
+                    entry.source == SavedGameSource.LICHESS
                 SavedGamesFilter.PGN -> entry.source == SavedGameSource.PGN_IMPORT
                 SavedGamesFilter.SCANS -> entry.source == SavedGameSource.BOARD_SCAN
             }
@@ -1548,7 +1589,35 @@ fun SavedGamesDialog(
         titleContentColor = ChessDesignTokens.TextPrimary,
         shape = ChessDesignTokens.CardShape,
         title = {
-            Text("Saved Games (${savedGames.size})", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Saved Games (${savedGames.size})", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                if (onOpenOnlineSync != null) {
+                    Surface(
+                        color = Color(0xFF1BACA6).copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier
+                            .border(1.dp, Color(0xFF1BACA6).copy(alpha = 0.55f), RoundedCornerShape(9.dp))
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable {
+                                haptics.tap()
+                                onDismiss()
+                                onOpenOnlineSync()
+                            }
+                    ) {
+                        Text(
+                            text = "Sync Online",
+                            color = Color(0xFF66F7EE),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1596,14 +1665,15 @@ fun SavedGamesDialog(
                                         haptics.tap()
                                         filter = tab
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
                             ) {
                                 Text(
                                     text = tab.label,
                                     color = if (selected) ChessDesignTokens.AccentGreenHighlight
                                     else ChessDesignTokens.TextSecondary,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -1855,6 +1925,8 @@ private fun SavedSourceBadge(source: SavedGameSource) {
         SavedGameSource.PGN_IMPORT -> ChessDesignTokens.AccentGreen.copy(alpha = 0.22f) to ChessDesignTokens.AccentGreenHighlight
         SavedGameSource.BOARD_SCAN -> Color(0xFFE5A93C).copy(alpha = 0.20f) to Color(0xFFF3C669)
         SavedGameSource.ANALYSIS -> ChessDesignTokens.SurfaceHover to ChessDesignTokens.TextSecondary
+        SavedGameSource.CHESS_COM -> Color(0xFF7CB342).copy(alpha = 0.28f) to Color(0xFFB4E57B)
+        SavedGameSource.LICHESS -> Color(0xFF6BA6D6).copy(alpha = 0.24f) to Color(0xFFC4E3FA)
     }
     Box(
         contentAlignment = Alignment.Center,

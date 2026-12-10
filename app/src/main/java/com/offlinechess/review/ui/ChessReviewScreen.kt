@@ -71,6 +71,7 @@ fun ChessReviewScreen(
     val state by viewModel.uiState.collectAsState()
 
     var showGamesMenuDialog by remember { mutableStateOf(false) }
+    var showOnlineAccountsDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
     var showSavedGamesDialog by remember { mutableStateOf(false) }
     var showSaveGameDialog by remember { mutableStateOf(false) }
@@ -413,6 +414,10 @@ fun ChessReviewScreen(
     if (showGamesMenuDialog) {
         GamesMenuDialog(
             onDismiss = { showGamesMenuDialog = false },
+            onOpenOnlineGames = {
+                viewModel.clearOnlineSyncMessages()
+                showOnlineAccountsDialog = true
+            },
             onOpenImport = { showImportDialog = true },
             onOpenImageScan = onPickBoardImage,
             onOpenSavedGames = { showSavedGamesDialog = true },
@@ -437,7 +442,38 @@ fun ChessReviewScreen(
             hasMoves = state.moves.isNotEmpty(),
             savedGamesCount = state.savedGames.size,
             canSaveCurrent = state.canSaveCurrentGame,
-            isCurrentSaved = state.isCurrentGameSaved
+            isCurrentSaved = state.isCurrentGameSaved,
+            connectedOnlineCount = state.connectedAccounts.connectedCount
+        )
+    }
+
+    if (showOnlineAccountsDialog) {
+        OnlineAccountsDialog(
+            connectedAccounts = state.connectedAccounts,
+            savedGames = state.savedGames,
+            activeSavedGameId = state.activeSavedGameId,
+            isSyncing = state.isSyncingOnline,
+            syncingPlatform = state.syncingPlatform,
+            syncMessage = state.onlineSyncMessage,
+            syncError = state.onlineSyncError,
+            onSyncPlatform = { platform, username, limit ->
+                viewModel.syncOnlineAccount(platform, username, limit)
+            },
+            onSyncAll = { limit ->
+                viewModel.syncAllConnectedAccounts(limit)
+            },
+            onDisconnectPlatform = { platform ->
+                viewModel.disconnectOnlineAccount(platform)
+            },
+            onClearMessages = {
+                viewModel.clearOnlineSyncMessages()
+            },
+            onSelectGame = { entry ->
+                viewModel.loadSavedGame(entry)
+            },
+            onDismiss = {
+                showOnlineAccountsDialog = false
+            }
         )
     }
 
@@ -464,7 +500,11 @@ fun ChessReviewScreen(
             onSelectGame = { viewModel.loadSavedGame(it) },
             onRenameGame = { id, newTitle -> viewModel.renameSavedGame(id, newTitle) },
             onDeleteGame = { id -> viewModel.deleteSavedGame(id) },
-            onDismiss = { showSavedGamesDialog = false }
+            onDismiss = { showSavedGamesDialog = false },
+            onOpenOnlineSync = {
+                viewModel.clearOnlineSyncMessages()
+                showOnlineAccountsDialog = true
+            }
         )
     }
 

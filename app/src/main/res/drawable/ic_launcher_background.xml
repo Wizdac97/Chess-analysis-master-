@@ -62,17 +62,18 @@
         </aapt:attr>
     </path>
 
-    <!-- Subtle jewel-cyan ambient reflection behind upper-right diamond crest -->
+    <!-- Jewel-cyan ambient reflection behind upper-right Brilliant (!!) emblem -->
     <path
-        android:fillAlpha="0.24"
-        android:pathData="M71.5,32.5 m-14,0 a14,14 0,1 1,28 0 a14,14 0,1 1,-28 0">
+        android:fillAlpha="0.32"
+        android:pathData="M68.4,35.2 m-16.5,0 a16.5,16.5 0,1 1,33 0 a16.5,16.5 0,1 1,-33 0">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:centerX="71.5"
-                android:centerY="32.5"
-                android:gradientRadius="14"
+                android:centerX="68.4"
+                android:centerY="35.2"
+                android:gradientRadius="16.5"
                 android:type="radial">
-                <item android:color="#48ECE4" android:offset="0.0" />
+                <item android:color="#52F4EC" android:offset="0.0" />
+                <item android:color="#801BACA6" android:offset="0.52" />
                 <item android:color="#001BACA6" android:offset="1.0" />
             </gradient>
         </aapt:attr>

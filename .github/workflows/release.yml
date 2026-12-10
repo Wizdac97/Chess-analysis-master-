@@ -212,10 +212,11 @@ jobs:
           notes = f"""## Brilliant Analyser v{os.environ['VER']} (versionCode {os.environ['VCODE']})
 
           ### Highlights
+          - **Brilliant (`!!`) App Icon**: Updated adaptive and Material You monochrome launcher icons featuring the sculpted gold Staunton Knight paired with the signature teal Brilliant (`!!`) medallion.
+          - **Chess.com & Lichess Game Sync (Free Public API)**: Connect public Chess.com and Lichess usernames (no login or paid plan required) to sync recent played games directly into Saved Games with deduplication, auto-flipped player perspective, cached review preservation, and direct Lichess/Chess.com game link import.
           - **Play Store Release Pipeline**: R8 code & resource shrinking enabled, ABI-split APKs (`arm64-v8a` recommended for modern Android devices, `armeabi-v7a`, and universal) plus Play Store `.aab`.
           - **GPLv3 Compliance & Attribution**: Full GNU GPL v3.0 license bundled in repository & APK (`assets/licenses/`), with an in-app **Open-Source Licenses (GPLv3 & Stockfish)** viewer in Settings.
-          - **Engine & Reliability Hardening**: Watchdog read timeouts, forced-kill cleanup, background `onStop` pause, full move-history UCI `position fen ... moves ...` repetition awareness, WDL-backed classification, and all PGN parsing & classification moved off the Main thread.
-          - **High-Leverage Chess UX**: Collapsible MultiPV candidate lines panel with WDL bar, persisted Engine Settings (Depth, Threads, Hash, MultiPV, Infinite Live Analysis, Play vs Stockfish Elo strength), Copy FEN / Copy PGN / Share PGN & Game Report, Saved Games search, and cached Game Review persistence.
+          - **Engine & Reliability Hardening**: Watchdog read timeouts, forced-kill cleanup, background `onStop` pause, full move-history UCI `position fen ... moves ...` repetition awareness, WDL-backed classification, and MultiPV candidate lines.
 
           ### Build & Binary Audit
           - **Signing mode:** `{os.environ['SIGN_MODE']}`

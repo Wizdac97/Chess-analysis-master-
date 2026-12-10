@@ -6,181 +6,229 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Ground contact shadow safely inside 66dp adaptive safe zone -->
-    <path
-        android:fillAlpha="0.62"
-        android:fillColor="#050403"
-        android:pathData="M29,82.0 a24,3.4 0,1 0,48 0 a24,3.4 0,1 0,-48 0 z" />
+    <!-- Sculpted 24K Gold Royal Staunton Knight gently tucked left to frame the Brilliant (!!) badge -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.94"
+        android:scaleY="0.94"
+        android:translateX="-1.6"
+        android:translateY="0.6">
 
-    <!-- Soft offset silhouette drop shadow -->
-    <path
-        android:fillAlpha="0.38"
-        android:fillColor="#070604"
-        android:pathData="M34.2,82.6 L73.8,82.6 C75.4,82.6 76.0,81.2 75.5,79.5 L74.2,77.1 C73.9,74.0 72.1,71.6 69.3,70.3 C73.4,60.1 74.4,47.8 69.3,38.9 C65.7,32.6 59.5,30.1 52.3,30.3 L48.4,26.3 C46.7,28.7 45.8,31.4 45.8,33.6 C41.4,36.2 37.3,41.1 33.4,46.4 C31.1,49.4 31.3,52.9 34.0,54.6 C35.9,55.8 38.3,55.6 40.5,54.3 C43.8,52.5 47.4,50.0 51.3,49.3 C49.9,55.3 44.1,59.7 39.8,65.0 C37.6,67.7 36.9,69.4 36.9,70.4 C34.3,72.0 32.9,74.5 32.9,77.5 L32.1,79.6 C31.7,81.4 32.7,82.6 34.2,82.6 Z" />
+        <!-- Ground contact shadow safely inside 66dp adaptive safe zone -->
+        <path
+            android:fillAlpha="0.62"
+            android:fillColor="#050403"
+            android:pathData="M29,82.0 a24,3.4 0,1 0,48 0 a24,3.4 0,1 0,-48 0 z" />
 
-    <!-- Sculpted Back Ear (adds 3D depth behind foreground ear) -->
+        <!-- Soft offset silhouette drop shadow -->
+        <path
+            android:fillAlpha="0.38"
+            android:fillColor="#070604"
+            android:pathData="M34.2,82.6 L73.8,82.6 C75.4,82.6 76.0,81.2 75.5,79.5 L74.2,77.1 C73.9,74.0 72.1,71.6 69.3,70.3 C73.4,60.1 74.4,47.8 69.3,38.9 C65.7,32.6 59.5,30.1 52.3,30.3 L48.4,26.3 C46.7,28.7 45.8,31.4 45.8,33.6 C41.4,36.2 37.3,41.1 33.4,46.4 C31.1,49.4 31.3,52.9 34.0,54.6 C35.9,55.8 38.3,55.6 40.5,54.3 C43.8,52.5 47.4,50.0 51.3,49.3 C49.9,55.3 44.1,59.7 39.8,65.0 C37.6,67.7 36.9,69.4 36.9,70.4 C34.3,72.0 32.9,74.5 32.9,77.5 L32.1,79.6 C31.7,81.4 32.7,82.6 34.2,82.6 Z" />
+
+        <!-- Sculpted Back Ear (adds 3D depth behind foreground ear) -->
+        <path
+            android:pathData="M48.8,31.8 L51.7,25.1 C53.5,26.8 55.3,29.9 55.8,32.8 Z"
+            android:strokeColor="#2A1A06"
+            android:strokeLineJoin="round"
+            android:strokeWidth="1.5">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="56"
+                    android:endY="32"
+                    android:startX="49"
+                    android:startY="25"
+                    android:type="linear">
+                    <item android:color="#D9B15A" android:offset="0.0" />
+                    <item android:color="#7B5416" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Flagship 24K Burnished Gold Royal Staunton Knight -->
+        <path
+            android:pathData="M32.2,80.6 L71.8,80.6 C73.4,80.6 74.0,79.2 73.5,77.5 L72.2,75.1 C71.9,72.0 70.1,69.6 67.3,68.3 C71.4,58.1 72.4,45.8 67.3,36.9 C63.7,30.6 57.5,28.1 50.3,28.3 L46.4,24.3 C44.7,26.7 43.8,29.4 43.8,31.6 C39.4,34.2 35.3,39.1 31.4,44.4 C29.1,47.4 29.3,50.9 32.0,52.6 C33.9,53.8 36.3,53.6 38.5,52.3 C41.8,50.5 45.4,48.0 49.3,47.3 C47.9,53.3 42.1,57.7 37.8,63.0 C35.6,65.7 34.9,67.4 34.9,68.4 C32.3,70.0 30.9,72.5 30.9,75.5 L30.1,77.6 C29.7,79.4 30.7,80.6 32.2,80.6 Z"
+            android:strokeColor="#2A1A06"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="1.9">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="74"
+                    android:endY="58"
+                    android:startX="30"
+                    android:startY="46"
+                    android:type="linear">
+                    <item android:color="#EBD08A" android:offset="0.0" />
+                    <item android:color="#FFF8DC" android:offset="0.24" />
+                    <item android:color="#E6BE63" android:offset="0.54" />
+                    <item android:color="#94681E" android:offset="0.84" />
+                    <item android:color="#DFBA67" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Sculpted mane crest shadow plane -->
+        <path
+            android:fillAlpha="0.34"
+            android:fillColor="#5B3B0A"
+            android:pathData="M53.5,29.8 C62.8,32.4 68.0,41.6 67.8,54.6 C67.7,61.0 66.0,65.8 63.8,68.8 L67.2,68.6 C71.2,58.5 72.1,46.0 67.1,37.1 C64.2,32.1 59.5,29.8 53.5,29.8 Z" />
+
+        <!-- Carved throat hollow ambient shadow -->
+        <path
+            android:fillAlpha="0.28"
+            android:fillColor="#5B3B0A"
+            android:pathData="M38.2,52.0 C42.4,49.8 46.2,47.8 49.4,47.3 C48.4,52.8 43.4,57.2 38.6,62.4 L35.6,61.0 C40.2,56.2 44.4,52.6 46.0,49.2 Z" />
+
+        <!-- Gleaming specular ribbon along forehead & nasal ridge -->
+        <path
+            android:fillAlpha="0.68"
+            android:fillColor="#FFFFFF"
+            android:pathData="M45.8,31.6 C41.2,34.6 37.0,39.4 33.6,44.4 L36.1,45.4 C39.4,40.4 43.5,36.2 48.0,33.4 Z" />
+
+        <!-- Carved sweeping mane groove + two stylized stallion mane locks -->
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M54.6,33.0 C62.5,36.8 66.1,47.2 63.7,64.9"
+            android:strokeColor="#5A3A0D"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.45" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M62.3,39.7 Q65.2,42.3 66.8,46.0"
+            android:strokeAlpha="0.72"
+            android:strokeColor="#5A3A0D"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.05" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M64.0,48.1 Q66.4,51.0 66.9,54.8"
+            android:strokeAlpha="0.72"
+            android:strokeColor="#5A3A0D"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.05" />
+
+        <!-- Sculpted almond eye with crisp specular glint -->
+        <path
+            android:fillColor="#3A2306"
+            android:pathData="M40.3,39.2 a1.9,1.4 -22,1 0,3.5 -1.1 a1.9,1.4 -22,1 0,-3.5 1.1 z" />
+        <path
+            android:fillColor="#FFFCEB"
+            android:pathData="M41.3,38.1 a0.55,0.55 0,1 0,1.1 0 a0.55,0.55 0,1 0,-1.1 0 z" />
+
+        <!-- Noble sculpted nostril & subtle jaw tuck -->
+        <path
+            android:fillColor="#4E310A"
+            android:pathData="M32.3,48.1 a1.2,0.85 -30,1 0,2.2 -0.8 a1.2,0.85 -30,1 0,-2.2 0.8 z" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M48.8,47.3 Q51.5,45.3 52.6,42.7"
+            android:strokeAlpha="0.78"
+            android:strokeColor="#5A3A0D"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.15" />
+
+        <!-- Turned Staunton pedestal collar torus -->
+        <path
+            android:pathData="M36.0,67.2 h32.0 a1.8,1.8 0,0 1,0 3.6 h-32.0 a1.8,1.8 0,0 1,0 -3.6 z"
+            android:strokeColor="#2A1A06"
+            android:strokeWidth="1.45">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="69"
+                    android:endY="69"
+                    android:startX="35"
+                    android:startY="69"
+                    android:type="linear">
+                    <item android:color="#D2A64A" android:offset="0.0" />
+                    <item android:color="#FFF7D8" android:offset="0.28" />
+                    <item android:color="#DFB65B" android:offset="0.58" />
+                    <item android:color="#825A18" android:offset="0.88" />
+                    <item android:color="#CFA34A" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Plinth recessed shadow band & carved detail groove -->
+        <path
+            android:fillAlpha="0.30"
+            android:fillColor="#5B3B0A"
+            android:pathData="M31.9,75.4 h40.2 v3.4 h-40.2 z" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M33.4,74.8 h37.2"
+            android:strokeColor="#5A3A0D"
+            android:strokeLineCap="round"
+            android:strokeWidth="1.25" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M34.2,76.0 h22.0"
+            android:strokeAlpha="0.55"
+            android:strokeColor="#FFF7D8"
+            android:strokeLineCap="round"
+            android:strokeWidth="0.75" />
+    </group>
+
+    <!-- Iconic Brilliant (!!) Cyan Medallion Badge in the upper-right adaptive safe zone -->
+    <!-- Soft offset drop shadow grounding the badge above the Knight's mane -->
     <path
-        android:pathData="M48.8,31.8 L51.7,25.1 C53.5,26.8 55.3,29.9 55.8,32.8 Z"
-        android:strokeColor="#2A1A06"
-        android:strokeLineJoin="round"
-        android:strokeWidth="1.5">
+        android:fillAlpha="0.56"
+        android:fillColor="#060504"
+        android:pathData="M58.4,36.3 a10.8,10.8 0,1 0,21.6 0 a10.8,10.8 0,1 0,-21.6 0 z" />
+
+    <!-- Obsidian outer separation halo ring -->
+    <path
+        android:fillColor="#141210"
+        android:pathData="M57.2,35.2 a11.2,11.2 0,1 0,22.4 0 a11.2,11.2 0,1 0,-22.4 0 z" />
+
+    <!-- Jewel-teal Brilliant medallion face (#1BACA6 signature gradient) -->
+    <path
+        android:pathData="M58.6,35.2 a9.8,9.8 0,1 0,19.6 0 a9.8,9.8 0,1 0,-19.6 0 z"
+        android:strokeColor="#0D423F"
+        android:strokeWidth="0.7">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:endX="56"
-                android:endY="32"
-                android:startX="49"
-                android:startY="25"
-                android:type="linear">
-                <item android:color="#D9B15A" android:offset="0.0" />
-                <item android:color="#7B5416" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Flagship 24K Burnished Gold Royal Staunton Knight (centered inside safe radius) -->
-    <path
-        android:pathData="M32.2,80.6 L71.8,80.6 C73.4,80.6 74.0,79.2 73.5,77.5 L72.2,75.1 C71.9,72.0 70.1,69.6 67.3,68.3 C71.4,58.1 72.4,45.8 67.3,36.9 C63.7,30.6 57.5,28.1 50.3,28.3 L46.4,24.3 C44.7,26.7 43.8,29.4 43.8,31.6 C39.4,34.2 35.3,39.1 31.4,44.4 C29.1,47.4 29.3,50.9 32.0,52.6 C33.9,53.8 36.3,53.6 38.5,52.3 C41.8,50.5 45.4,48.0 49.3,47.3 C47.9,53.3 42.1,57.7 37.8,63.0 C35.6,65.7 34.9,67.4 34.9,68.4 C32.3,70.0 30.9,72.5 30.9,75.5 L30.1,77.6 C29.7,79.4 30.7,80.6 32.2,80.6 Z"
-        android:strokeColor="#2A1A06"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="1.9">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="74"
-                android:endY="58"
-                android:startX="30"
-                android:startY="46"
-                android:type="linear">
-                <item android:color="#EBD08A" android:offset="0.0" />
-                <item android:color="#FFF8DC" android:offset="0.24" />
-                <item android:color="#E6BE63" android:offset="0.54" />
-                <item android:color="#94681E" android:offset="0.84" />
-                <item android:color="#DFBA67" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Sculpted mane crest shadow plane -->
-    <path
-        android:fillAlpha="0.34"
-        android:fillColor="#5B3B0A"
-        android:pathData="M53.5,29.8 C62.8,32.4 68.0,41.6 67.8,54.6 C67.7,61.0 66.0,65.8 63.8,68.8 L67.2,68.6 C71.2,58.5 72.1,46.0 67.1,37.1 C64.2,32.1 59.5,29.8 53.5,29.8 Z" />
-
-    <!-- Carved throat hollow ambient shadow -->
-    <path
-        android:fillAlpha="0.28"
-        android:fillColor="#5B3B0A"
-        android:pathData="M38.2,52.0 C42.4,49.8 46.2,47.8 49.4,47.3 C48.4,52.8 43.4,57.2 38.6,62.4 L35.6,61.0 C40.2,56.2 44.4,52.6 46.0,49.2 Z" />
-
-    <!-- Gleaming specular ribbon along forehead & nasal ridge -->
-    <path
-        android:fillAlpha="0.68"
-        android:fillColor="#FFFFFF"
-        android:pathData="M45.8,31.6 C41.2,34.6 37.0,39.4 33.6,44.4 L36.1,45.4 C39.4,40.4 43.5,36.2 48.0,33.4 Z" />
-
-    <!-- Carved sweeping mane groove + two stylized stallion mane locks -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M54.6,33.0 C62.5,36.8 66.1,47.2 63.7,64.9"
-        android:strokeColor="#5A3A0D"
-        android:strokeLineCap="round"
-        android:strokeWidth="1.45" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M62.3,39.7 Q65.2,42.3 66.8,46.0"
-        android:strokeAlpha="0.72"
-        android:strokeColor="#5A3A0D"
-        android:strokeLineCap="round"
-        android:strokeWidth="1.05" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M64.0,48.1 Q66.4,51.0 66.9,54.8"
-        android:strokeAlpha="0.72"
-        android:strokeColor="#5A3A0D"
-        android:strokeLineCap="round"
-        android:strokeWidth="1.05" />
-
-    <!-- Sculpted almond eye with crisp specular glint -->
-    <path
-        android:fillColor="#3A2306"
-        android:pathData="M40.3,39.2 a1.9,1.4 -22,1 0,3.5 -1.1 a1.9,1.4 -22,1 0,-3.5 1.1 z" />
-    <path
-        android:fillColor="#FFFCEB"
-        android:pathData="M41.3,38.1 a0.55,0.55 0,1 0,1.1 0 a0.55,0.55 0,1 0,-1.1 0 z" />
-
-    <!-- Noble sculpted nostril & subtle jaw tuck -->
-    <path
-        android:fillColor="#4E310A"
-        android:pathData="M32.3,48.1 a1.2,0.85 -30,1 0,2.2 -0.8 a1.2,0.85 -30,1 0,-2.2 0.8 z" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M48.8,47.3 Q51.5,45.3 52.6,42.7"
-        android:strokeAlpha="0.78"
-        android:strokeColor="#5A3A0D"
-        android:strokeLineCap="round"
-        android:strokeWidth="1.15" />
-
-    <!-- Turned Staunton pedestal collar torus -->
-    <path
-        android:pathData="M36.0,67.2 h32.0 a1.8,1.8 0,0 1,0 3.6 h-32.0 a1.8,1.8 0,0 1,0 -3.6 z"
-        android:strokeColor="#2A1A06"
-        android:strokeWidth="1.45">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="69"
-                android:endY="69"
-                android:startX="35"
-                android:startY="69"
-                android:type="linear">
-                <item android:color="#D2A64A" android:offset="0.0" />
-                <item android:color="#FFF7D8" android:offset="0.28" />
-                <item android:color="#DFB65B" android:offset="0.58" />
-                <item android:color="#825A18" android:offset="0.88" />
-                <item android:color="#CFA34A" android:offset="1.0" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Plinth recessed shadow band & carved detail groove (cleanly tucked inside plinth contour) -->
-    <path
-        android:fillAlpha="0.30"
-        android:fillColor="#5B3B0A"
-        android:pathData="M31.9,75.4 h40.2 v3.4 h-40.2 z" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M33.4,74.8 h37.2"
-        android:strokeColor="#5A3A0D"
-        android:strokeLineCap="round"
-        android:strokeWidth="1.25" />
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M34.2,76.0 h22.0"
-        android:strokeAlpha="0.55"
-        android:strokeColor="#FFF7D8"
-        android:strokeLineCap="round"
-        android:strokeWidth="0.75" />
-
-    <!-- Jewel-Cut Brilliant Diamond Star Crest floating cleanly off the Knight's upper-right mane -->
-    <path
-        android:pathData="M72.4,25.6 C72.8,29.6 74.8,31.6 78.8,32.0 C74.8,32.4 72.8,34.4 72.4,38.4 C72.0,34.4 70.0,32.4 66.0,32.0 C70.0,31.6 72.0,29.6 72.4,25.6 Z"
-        android:strokeColor="#113836"
-        android:strokeLineJoin="round"
-        android:strokeWidth="0.85">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="77"
-                android:endY="37"
-                android:startX="68"
+                android:endX="76"
+                android:endY="43"
+                android:startX="61"
                 android:startY="27"
                 android:type="linear">
-                <item android:color="#FFFFFF" android:offset="0.0" />
-                <item android:color="#6BF7EE" android:offset="0.45" />
-                <item android:color="#19B5AD" android:offset="1.0" />
+                <item android:color="#5CF6EE" android:offset="0.0" />
+                <item android:color="#23CFC8" android:offset="0.38" />
+                <item android:color="#1BACA6" android:offset="0.76" />
+                <item android:color="#0F7E79" android:offset="1.0" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- Delicate companion gold micro-sparkle -->
+
+    <!-- Subtle top-left gem sheen inside medallion -->
     <path
-        android:fillColor="#FFF5D4"
-        android:pathData="M65.8,24.2 C66.0,25.7 66.8,26.5 68.3,26.7 C66.8,26.9 66.0,27.7 65.8,29.2 C65.6,27.7 64.8,26.9 63.3,26.7 C64.8,26.5 65.6,25.7 65.8,24.2 Z" />
+        android:fillAlpha="0.24"
+        android:fillColor="#FFFFFF"
+        android:pathData="M60.4,32.6 C61.4,28.5 65.2,26.1 69.5,26.4 C71.6,26.6 73.4,27.5 74.6,28.8 C72.6,28.0 70.0,27.8 67.3,28.5 C64.2,29.3 61.8,31.0 60.4,32.6 Z" />
+
+    <!-- Inner cyan-mint specular bezel rim -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M59.25,35.2 a9.15,9.15 0,1 0,18.3 0 a9.15,9.15 0,1 0,-18.3 0 z"
+        android:strokeAlpha="0.45"
+        android:strokeColor="#C4FFFB"
+        android:strokeWidth="0.65" />
+
+    <!-- Subtle engraved drop shadow beneath the white !! symbol -->
+    <path
+        android:fillAlpha="0.42"
+        android:fillColor="#094A47"
+        android:pathData="M64.70,31.10 A1.35,1.35 0,0 1,67.40 31.10 L67.05,35.70 A1.00,1.00 0,0 1,65.05 35.70 Z M64.67,39.70 a1.38,1.38 0,1 0,2.76 0 a1.38,1.38 0,1 0,-2.76 0 z M70.10,31.10 A1.35,1.35 0,0 1,72.80 31.10 L72.45,35.70 A1.00,1.00 0,0 1,70.45 35.70 Z M70.07,39.70 a1.38,1.38 0,1 0,2.76 0 a1.38,1.38 0,1 0,-2.76 0 z" />
+
+    <!-- Bold Sculpted White Double Exclamation (!!) Brilliant Move Symbol -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M64.35,30.65 A1.35,1.35 0,0 1,67.05 30.65 L66.70,35.25 A1.00,1.00 0,0 1,64.70 35.25 Z M64.32,39.25 a1.38,1.38 0,1 0,2.76 0 a1.38,1.38 0,1 0,-2.76 0 z M69.75,30.65 A1.35,1.35 0,0 1,72.45 30.65 L72.10,35.25 A1.00,1.00 0,0 1,70.10 35.25 Z M69.72,39.25 a1.38,1.38 0,1 0,2.76 0 a1.38,1.38 0,1 0,-2.76 0 z" />
+
+    <!-- Delicate brilliant micro-sparkle accent above-left of the medallion -->
+    <path
+        android:fillColor="#D8FFFC"
+        android:pathData="M59.4,22.8 C59.6,24.4 60.4,25.2 62.0,25.4 C60.4,25.6 59.6,26.4 59.4,28.0 C59.2,26.4 58.4,25.6 56.8,25.4 C58.4,25.2 59.2,24.4 59.4,22.8 Z" />
 </vector>

@@ -14,10 +14,13 @@ An offline Android chess game review, live MultiPV analysis, and screenshot boar
   - Full game move history (`position fen ... moves ...`) sent to Stockfish for accurate threefold-repetition awareness.
 - **Offline 2D Screenshot Board Scanner**:
   - Auto-detects 8×8 boards in Chess.com / Lichess / 2D screenshots, with manual square crop, 64-square template recognition, interactive position editor, and strict FEN legality validation.
+- **Chess.com & Lichess Game Sync (Free Public API)**:
+  - Connects public Chess.com and Lichess usernames (no login or paid plan required) to sync recent played games directly into the offline Saved Games library with automatic deduplication, perspective auto-flip, and cached Stockfish review preservation.
+  - Also supports pasting or sharing Lichess & Chess.com game URLs directly into the app.
 - **PGN Import, Export, Share & Offline Saved Games**:
   - Imports PGN text/files via clipboard, Storage Access Framework, and Android `ACTION_SEND` / `ACTION_VIEW` intents (Chess.com, Lichess, multi-game PGNs, nested variations, `[%clk]`, `[%eval]`, NAGs).
   - One-tap **Copy FEN**, **Copy PGN**, **Share PGN**, and **Share Game Report**.
-  - Offline Saved Games library with search, source filters, and **cached Game Review persistence** so reopening reviewed games restores accuracy & classifications instantly.
+  - Offline Saved Games library with search, source filters (All / Online / PGN / Scans), and **cached Game Review persistence** so reopening reviewed games restores accuracy & classifications instantly.
 - **Luxury Appearance & Procedural Audio**:
   - 7 procedural board finishes, 5 sculpted vector piece sets, physics move animations, expressive coach avatar, and 8 synthesized PCM soundscapes.
 

@@ -26,6 +26,10 @@ import com.offlinechess.review.engine.EngineConfig
 import com.offlinechess.review.engine.PositionEvaluation
 import com.offlinechess.review.engine.StockfishEngine
 import com.offlinechess.review.engine.StockfishUciGuard
+import com.offlinechess.review.online.ConnectedAccounts
+import com.offlinechess.review.online.OnlineChessClient
+import com.offlinechess.review.online.OnlineFetchResult
+import com.offlinechess.review.online.OnlinePlatform
 import com.offlinechess.review.pgn.CachedGameReview
 import com.offlinechess.review.pgn.ParsedPgnGame
 import com.offlinechess.review.pgn.PgnMoveNode
@@ -149,7 +153,12 @@ data class ReviewUiState(
     val activeGameSource: SavedGameSource = SavedGameSource.ANALYSIS,
     val savedGames: List<SavedGameEntry> = emptyList(),
     val activeSavedGameId: String? = null,
-    val isCurrentGameSaved: Boolean = false
+    val isCurrentGameSaved: Boolean = false,
+    val connectedAccounts: ConnectedAccounts = ConnectedAccounts(),
+    val isSyncingOnline: Boolean = false,
+    val syncingPlatform: OnlinePlatform? = null,
+    val onlineSyncMessage: String? = null,
+    val onlineSyncError: String? = null
 ) {
     val canSaveCurrentGame: Boolean
         get() = activeGameSource != SavedGameSource.ANALYSIS ||
@@ -220,6 +229,12 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         uciElo = appearancePrefs.getInt("engine_uci_elo", 1800)
     ).normalized()
     private val initialShowEngineLines = appearancePrefs.getBoolean("show_engine_lines", true)
+    private val initialConnectedAccounts = ConnectedAccounts(
+        chessComUsername = appearancePrefs.getString(PREF_CHESS_COM_USERNAME, "").orEmpty(),
+        lichessUsername = appearancePrefs.getString(PREF_LICHESS_USERNAME, "").orEmpty(),
+        lastChessComSyncMs = appearancePrefs.getLong(PREF_CHESS_COM_LAST_SYNC, 0L).takeIf { it > 0L },
+        lastLichessSyncMs = appearancePrefs.getLong(PREF_LICHESS_LAST_SYNC, 0L).takeIf { it > 0L }
+    )
 
     private val engine = StockfishEngine(application.applicationContext).apply {
         setConfig(initialEngineConfig)
@@ -233,6 +248,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     private val savedGamesRepository = SavedGamesRepository(
         File(application.applicationContext.filesDir, "saved_games_v1.json")
     )
+    private val onlineChessClient = OnlineChessClient()
 
     // Bounded LRU cache (max 512 FENs) to prevent unbounded RAM growth across sessions
     private val evalCacheLock = Any()
@@ -254,6 +270,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     private var scanLoadJob: Job? = null
     private var autoPlayJob: Job? = null
     private var pvDemoJob: Job? = null
+    private var onlineSyncJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         ReviewUiState(
@@ -265,7 +282,8 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
             isHapticsEnabled = initialHapticsEnabled,
             analysisSpeed = initialAnalysisSpeed,
             engineConfig = initialEngineConfig,
-            showEngineLines = initialShowEngineLines
+            showEngineLines = initialShowEngineLines,
+            connectedAccounts = initialConnectedAccounts
         )
     )
     val uiState: StateFlow<ReviewUiState> = _uiState.asStateFlow()
@@ -393,12 +411,63 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         customTitle: String? = null
     ) {
         viewModelScope.launch {
+            val standaloneUrl = OnlineChessClient.parseStandaloneGameUrl(rawText)
+            if (standaloneUrl != null) {
+                _uiState.update { it.copy(statusBannerMessage = "Fetching game from ${standaloneUrl.rawUrl}…") }
+                val accounts = _uiState.value.connectedAccounts
+                val result = withContext(Dispatchers.IO) {
+                    onlineChessClient.fetchGameByUrl(standaloneUrl, accounts)
+                }
+                when (result) {
+                    is OnlineFetchResult.Error -> {
+                        _uiState.update { it.copy(statusBannerMessage = result.message) }
+                    }
+                    is OnlineFetchResult.Success -> {
+                        val fetched = result.value
+                        val parsed = withContext(Dispatchers.Default) { PgnParser.parseFirst(fetched.pgn) }
+                        if (parsed == null) {
+                            _uiState.update {
+                                it.copy(statusBannerMessage = "Downloaded game could not be parsed.")
+                            }
+                            return@launch
+                        }
+                        var savedId: String? = null
+                        if (saveToLibrary) {
+                            val titleOverride = customTitle?.trim()?.ifBlank { null }
+                            val entry = fetched.toSavedGameEntry(savedGamesRepository.newId()).let { base ->
+                                if (titleOverride != null) base.copy(title = titleOverride) else base
+                            }
+                            val upsert = withContext(Dispatchers.IO) {
+                                savedGamesRepository.upsertOnlineGames(listOf(entry))
+                            }
+                            savedId = upsert.allEntries.firstOrNull {
+                                it.externalGameId == fetched.externalId || it.id == entry.id
+                            }?.id
+                            _uiState.update { it.copy(savedGames = upsert.allEntries) }
+                        }
+                        loadParsedGame(
+                            game = parsed,
+                            autoStartReview = true,
+                            source = fetched.platform.savedSource,
+                            savedGameId = savedId,
+                            overrideFlipped = fetched.userPlayedBlack
+                        )
+                        _uiState.update {
+                            it.copy(
+                                statusBannerMessage = "Loaded ${fetched.platform.displayName} game: ${fetched.white} vs ${fetched.black}"
+                            )
+                        }
+                    }
+                }
+                return@launch
+            }
+
             val parsedGames = withContext(Dispatchers.Default) {
                 PgnParser.parseAll(rawText)
             }
             if (parsedGames.isEmpty()) {
                 _uiState.update {
-                    it.copy(statusBannerMessage = "No valid chess moves or PGN tags found in $sourceLabel.")
+                    it.copy(statusBannerMessage = "No valid chess moves, PGN tags, or game link found in $sourceLabel.")
                 }
                 return@launch
             }
@@ -422,6 +491,227 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                         statusBannerMessage = "Found ${parsedGames.size} games in PGN — select one to load."
                     )
                 }
+            }
+        }
+    }
+
+    fun clearOnlineSyncMessages() {
+        _uiState.update { it.copy(onlineSyncMessage = null, onlineSyncError = null) }
+    }
+
+    fun disconnectOnlineAccount(platform: OnlinePlatform) {
+        val updated = when (platform) {
+            OnlinePlatform.CHESS_COM -> {
+                appearancePrefs.edit()
+                    .remove(PREF_CHESS_COM_USERNAME)
+                    .remove(PREF_CHESS_COM_LAST_SYNC)
+                    .apply()
+                _uiState.value.connectedAccounts.copy(
+                    chessComUsername = "",
+                    lastChessComSyncMs = null
+                )
+            }
+            OnlinePlatform.LICHESS -> {
+                appearancePrefs.edit()
+                    .remove(PREF_LICHESS_USERNAME)
+                    .remove(PREF_LICHESS_LAST_SYNC)
+                    .apply()
+                _uiState.value.connectedAccounts.copy(
+                    lichessUsername = "",
+                    lastLichessSyncMs = null
+                )
+            }
+        }
+        _uiState.update {
+            it.copy(
+                connectedAccounts = updated,
+                onlineSyncMessage = "Disconnected ${platform.displayName} username (synced games stay saved offline).",
+                onlineSyncError = null
+            )
+        }
+    }
+
+    fun syncOnlineAccount(
+        platform: OnlinePlatform,
+        usernameInput: String,
+        maxGames: Int = OnlineChessClient.DEFAULT_FETCH_LIMIT
+    ) {
+        val normalized = OnlineChessClient.normalizeUsername(usernameInput, platform)
+        if (!OnlineChessClient.isValidUsername(normalized)) {
+            _uiState.update {
+                it.copy(
+                    onlineSyncError = "Enter a valid ${platform.displayName} username (or paste your profile URL).",
+                    onlineSyncMessage = null
+                )
+            }
+            return
+        }
+
+        onlineSyncJob?.cancel()
+        onlineSyncJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSyncingOnline = true,
+                    syncingPlatform = platform,
+                    onlineSyncError = null,
+                    onlineSyncMessage = "Syncing recent ${platform.displayName} games for $normalized…"
+                )
+            }
+
+            val fetchResult = withContext(Dispatchers.IO) {
+                onlineChessClient.fetchRecentGames(
+                    platform = platform,
+                    rawUsername = normalized,
+                    maxGames = maxGames
+                )
+            }
+
+            when (fetchResult) {
+                is OnlineFetchResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isSyncingOnline = false,
+                            syncingPlatform = null,
+                            onlineSyncError = fetchResult.message,
+                            onlineSyncMessage = null
+                        )
+                    }
+                }
+                is OnlineFetchResult.Success -> {
+                    val fetched = fetchResult.value
+                    val syncTimeMs = System.currentTimeMillis()
+                    val upsertResult = withContext(Dispatchers.IO) {
+                        val entries = fetched.map { game ->
+                            game.toSavedGameEntry(savedGamesRepository.newId())
+                        }
+                        savedGamesRepository.upsertOnlineGames(entries)
+                    }
+
+                    val updatedAccounts = persistConnectedAccount(platform, normalized, syncTimeMs)
+                    val summaryMsg = when {
+                        fetched.isEmpty() ->
+                            "Connected $normalized on ${platform.displayName}, but no recent standard games were found."
+                        upsertResult.addedCount == 0 ->
+                            "${platform.displayName} ($normalized) is up to date (${upsertResult.alreadySavedCount} games already saved offline)."
+                        upsertResult.alreadySavedCount == 0 ->
+                            "Synced ${upsertResult.addedCount} ${platform.displayName} games for $normalized."
+                        else ->
+                            "Synced ${upsertResult.addedCount} new ${platform.displayName} games (${upsertResult.alreadySavedCount} already saved)."
+                    }
+
+                    _uiState.update {
+                        it.copy(
+                            savedGames = upsertResult.allEntries,
+                            connectedAccounts = updatedAccounts,
+                            isSyncingOnline = false,
+                            syncingPlatform = null,
+                            onlineSyncError = null,
+                            onlineSyncMessage = summaryMsg,
+                            statusBannerMessage = summaryMsg
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun syncAllConnectedAccounts(maxGamesPerPlatform: Int = OnlineChessClient.DEFAULT_FETCH_LIMIT) {
+        val accounts = _uiState.value.connectedAccounts
+        val targets = buildList {
+            if (accounts.chessComUsername.isNotBlank()) add(OnlinePlatform.CHESS_COM to accounts.chessComUsername)
+            if (accounts.lichessUsername.isNotBlank()) add(OnlinePlatform.LICHESS to accounts.lichessUsername)
+        }
+        if (targets.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    onlineSyncError = "Connect a Chess.com or Lichess username first.",
+                    onlineSyncMessage = null
+                )
+            }
+            return
+        }
+
+        onlineSyncJob?.cancel()
+        onlineSyncJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSyncingOnline = true,
+                    syncingPlatform = null,
+                    onlineSyncError = null,
+                    onlineSyncMessage = "Syncing connected accounts…"
+                )
+            }
+
+            var totalAdded = 0
+            var totalSkipped = 0
+            val errors = mutableListOf<String>()
+            var latestAccounts = _uiState.value.connectedAccounts
+            var latestSaved = _uiState.value.savedGames
+
+            for ((platform, user) in targets) {
+                _uiState.update {
+                    it.copy(
+                        syncingPlatform = platform,
+                        onlineSyncMessage = "Syncing ${platform.displayName} ($user)…"
+                    )
+                }
+                val result = withContext(Dispatchers.IO) {
+                    onlineChessClient.fetchRecentGames(platform, user, maxGamesPerPlatform)
+                }
+                when (result) {
+                    is OnlineFetchResult.Error -> errors += "${platform.displayName}: ${result.message}"
+                    is OnlineFetchResult.Success -> {
+                        val upsert = withContext(Dispatchers.IO) {
+                            val entries = result.value.map { it.toSavedGameEntry(savedGamesRepository.newId()) }
+                            savedGamesRepository.upsertOnlineGames(entries)
+                        }
+                        totalAdded += upsert.addedCount
+                        totalSkipped += upsert.alreadySavedCount
+                        latestSaved = upsert.allEntries
+                        latestAccounts = persistConnectedAccount(platform, user, System.currentTimeMillis())
+                    }
+                }
+            }
+
+            val msg = when {
+                totalAdded > 0 -> "Synced $totalAdded new games ($totalSkipped already saved)."
+                errors.isEmpty() -> "All connected accounts are up to date ($totalSkipped games saved)."
+                else -> null
+            }
+            _uiState.update {
+                it.copy(
+                    savedGames = latestSaved,
+                    connectedAccounts = latestAccounts,
+                    isSyncingOnline = false,
+                    syncingPlatform = null,
+                    onlineSyncMessage = msg,
+                    onlineSyncError = errors.takeIf { e -> e.isNotEmpty() }?.joinToString("\n"),
+                    statusBannerMessage = msg ?: errors.firstOrNull()
+                )
+            }
+        }
+    }
+
+    private fun persistConnectedAccount(
+        platform: OnlinePlatform,
+        username: String,
+        syncTimeMs: Long
+    ): ConnectedAccounts {
+        val current = _uiState.value.connectedAccounts
+        return when (platform) {
+            OnlinePlatform.CHESS_COM -> {
+                appearancePrefs.edit()
+                    .putString(PREF_CHESS_COM_USERNAME, username)
+                    .putLong(PREF_CHESS_COM_LAST_SYNC, syncTimeMs)
+                    .apply()
+                current.copy(chessComUsername = username, lastChessComSyncMs = syncTimeMs)
+            }
+            OnlinePlatform.LICHESS -> {
+                appearancePrefs.edit()
+                    .putString(PREF_LICHESS_USERNAME, username)
+                    .putLong(PREF_LICHESS_LAST_SYNC, syncTimeMs)
+                    .apply()
+                current.copy(lichessUsername = username, lastLichessSyncMs = syncTimeMs)
             }
         }
     }
@@ -961,6 +1251,11 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 val summary = state.reviewSummary
                 val hasReview = state.evaluationsByPly.isNotEmpty()
+                val preservedExternalId = if (overwriteExisting && state.activeSavedGameId != null) {
+                    state.savedGames.firstOrNull { it.id == state.activeSavedGameId }?.externalGameId
+                } else {
+                    null
+                }
                 val savedEntry = SavedGameEntry(
                     id = entryId,
                     title = finalTitle,
@@ -974,7 +1269,8 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                     sideToMoveChar = sideChar,
                     whiteAccuracy = summary?.whiteAccuracy,
                     blackAccuracy = summary?.blackAccuracy,
-                    reviewedDepth = if (hasReview) state.analysisSpeed.depth else null
+                    reviewedDepth = if (hasReview) state.analysisSpeed.depth else null,
+                    externalGameId = preservedExternalId
                 )
                 val list = savedGamesRepository.saveOrUpdate(savedEntry)
                 if (hasReview) {
@@ -2412,6 +2708,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     override fun onCleared() {
+        onlineSyncJob?.cancel()
         cancelBackgroundJobs()
         engine.shutdown()
         soundPlayer.release()
@@ -2421,5 +2718,9 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     companion object {
         private const val MAX_EVAL_CACHE_ENTRIES = 512
         private const val MAX_IMPORT_PGN_BYTES = 10 * 1024 * 1024 // 10 MiB safety cap
+        private const val PREF_CHESS_COM_USERNAME = "online_chess_com_username"
+        private const val PREF_LICHESS_USERNAME = "online_lichess_username"
+        private const val PREF_CHESS_COM_LAST_SYNC = "online_chess_com_last_sync_ms"
+        private const val PREF_LICHESS_LAST_SYNC = "online_lichess_last_sync_ms"
     }
 }
