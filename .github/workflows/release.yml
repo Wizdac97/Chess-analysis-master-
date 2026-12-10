@@ -233,11 +233,48 @@ jobs:
           pathlib.Path(os.environ['RUNNER_TEMP'], 'release_notes.md').write_text(textwrap.dedent(notes), encoding='utf-8')
           PY
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-dist/* --clobber
-            gh release edit "$TAG" --title "v${VER} - Brilliant Analyser" --notes-file "${RUNNER_TEMP}/release_notes.md"
-          else
-            gh release create "$TAG" release-dist/* \
-              --title "v${VER} - Brilliant Analyser" \
-              --notes-file "${RUNNER_TEMP}/release_notes.md"
+          # 1. Ensure release exists (resilient to transient GitHub API 500 after DB commit)
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            for attempt in 1 2 3; do
+              if gh release create "$TAG" \
+                --title "v${VER} - Brilliant Analyser" \
+                --notes-file "${RUNNER_TEMP}/release_notes.md"; then
+                break
+              fi
+              sleep 3
+              if gh release view "$TAG" >/dev/null 2>&1; then
+                echo "Release ${TAG} exists after transient error; continuing."
+                break
+              fi
+              echo "Retry ${attempt} creating release ${TAG}..."
+            done
           fi
+
+          # 2. Upload each artifact with retries so all APKs & AAB attach reliably
+          for f in release-dist/*; do
+            echo "Uploading $(basename "$f")..."
+            uploaded=0
+            for attempt in 1 2 3; do
+              if gh release upload "$TAG" "$f" --clobber; then
+                uploaded=1
+                break
+              fi
+              sleep 3
+            done
+            if [[ "$uploaded" -ne 1 ]]; then
+              echo "::error::Failed to upload $f to release $TAG"
+              exit 1
+            fi
+          done
+
+          # 3. Ensure release is published (non-draft) with latest title & notes
+          gh release edit "$TAG" --draft=false \
+            --title "v${VER} - Brilliant Analyser" \
+            --notes-file "${RUNNER_TEMP}/release_notes.md" || true
+
+          # 4. Verify published state & uploaded assets
+          ASSET_COUNT=$(gh release view "$TAG" --json assets --jq '.assets | length')
+          IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq '.isDraft')
+          echo "Release ${TAG}: isDraft=${IS_DRAFT}, assets=${ASSET_COUNT}"
+          test "$IS_DRAFT" = "false"
+          test "$ASSET_COUNT" -ge 4
