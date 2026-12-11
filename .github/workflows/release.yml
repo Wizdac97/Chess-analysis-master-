@@ -199,7 +199,7 @@ jobs:
               echo "$VERIFY_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
             fi
             if [[ -z "$CERT_SHA256" ]]; then
-              CERT_SHA256=$(echo "$VERIFY_OUT" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print $2; exit}')
+              CERT_SHA256=$(echo "$VERIFY_OUT" | sed -n 's/.*certificate SHA-256 digest:[[:space:]]*//p' | head -n 1)
             fi
           done
 
