@@ -204,16 +204,22 @@ enum class SoundPack(
     val isSilent: Boolean = false
 ) {
     WOOD("Walnut Wood", "Felted boxwood on walnut"),
-    STONE("Marble Stone", "Polished stone on marble"),
     TOURNAMENT("Tournament Classic", "Weighted plastic on vinyl"),
-    GLASS("Obsidian Glass", "Crystalline tap & shimmer"),
-    METAL("Gilded Metal", "Heavy refined metallic clink"),
-    ZEN("Minimalist Zen", "Soft bamboo & felt tap"),
-    MECHANICAL("Mechanical Tactile", "Crisp switch-style click"),
-    SILENT("Silent / Haptic Only", "Audio muted, crisp haptics", isSilent = true);
+    VELVET_FELT("Velvet Felt", "Soft baize & muted felt thump"),
+    GRANDMASTER_IVORY("Grandmaster Ivory", "Crisp weighted ivory snap");
 
     companion object {
         val DEFAULT = WOOD
-        fun fromName(name: String?): SoundPack = values().firstOrNull { it.name == name } ?: DEFAULT
+
+        fun fromName(name: String?): SoundPack = when (name) {
+            "WOOD" -> WOOD
+            "TOURNAMENT" -> TOURNAMENT
+            "VELVET_FELT" -> VELVET_FELT
+            "GRANDMASTER_IVORY" -> GRANDMASTER_IVORY
+            // Graceful fallback for users upgrading from removed legacy sound packs
+            "ZEN" -> VELVET_FELT
+            "STONE", "GLASS", "METAL", "MECHANICAL" -> GRANDMASTER_IVORY
+            else -> DEFAULT
+        }
     }
 }

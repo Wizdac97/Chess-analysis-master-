@@ -69,7 +69,6 @@ fun GameReportScreen(
     onJumpToMove: (Int) -> Unit,
     onOpenGames: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenAppearance: (() -> Unit)? = null,
     onSaveGame: (() -> Unit)? = null,
     onCancelReview: (() -> Unit)? = null,
     onShareReport: (() -> Unit)? = null
@@ -92,7 +91,6 @@ fun GameReportScreen(
             onBack = onBackToBoard,
             onOpenGames = onOpenGames,
             onOpenSettings = onOpenSettings,
-            onOpenAppearance = onOpenAppearance,
             showSaveAction = state.canSaveCurrentGame && onSaveGame != null,
             isSaved = state.isCurrentGameSaved,
             onSaveGame = onSaveGame

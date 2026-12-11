@@ -1549,26 +1549,11 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun selectBoardTheme(theme: BoardTheme) {
-        val currentPack = _uiState.value.soundPack
-        // Auto-sync Wood/Stone acoustic pairing only if user hasn't picked a specialty profile
-        val nextPack = if (currentPack == SoundPack.WOOD || currentPack == SoundPack.STONE) {
-            when (theme.light.material) {
-                SquareMaterial.MARBLE, SquareMaterial.BRUSHED_METAL, SquareMaterial.STONE -> SoundPack.STONE
-                else -> SoundPack.WOOD
-            }
-        } else {
-            currentPack
-        }
-        soundPlayer.activePack = nextPack
         appearancePrefs.edit()
             .putString("board_theme", theme.name)
-            .putString("sound_pack", nextPack.name)
             .apply()
         _uiState.update {
-            it.copy(
-                boardTheme = theme,
-                soundPack = nextPack
-            )
+            it.copy(boardTheme = theme)
         }
     }
 

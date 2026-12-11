@@ -22,9 +22,8 @@ enum class ChessSoundEffect {
 }
 
 /**
- * Physical-modeling acoustic synthesizer supporting 7 distinct tactile soundscapes
- * (Walnut Wood, Marble Stone, Tournament Classic, Obsidian Glass, Gilded Metal,
- * Minimalist Zen, and Mechanical Tactile) plus Silent / Haptic Only.
+ * Physical-modeling acoustic synthesizer supporting 4 distinct tactile soundscapes:
+ * Walnut Wood, Tournament Classic, Velvet Felt, and Grandmaster Ivory.
  *
  * Uses coupled modal resonator banks, sculpted contact noise transients, and tailored
  * acoustic event cues across standard moves, captures, castling, check, promotion,
@@ -78,13 +77,9 @@ object ChessSoundSynthesizer {
         if (pack.isSilent) return ShortArray(0)
         val raw = when (pack) {
             SoundPack.WOOD -> synthesizeForWood(effect, variant)
-            SoundPack.STONE -> synthesizeForStone(effect, variant)
             SoundPack.TOURNAMENT -> synthesizeForTournament(effect, variant)
-            SoundPack.GLASS -> synthesizeForGlass(effect, variant)
-            SoundPack.METAL -> synthesizeForMetal(effect, variant)
-            SoundPack.ZEN -> synthesizeForZen(effect, variant)
-            SoundPack.MECHANICAL -> synthesizeForMechanical(effect, variant)
-            SoundPack.SILENT -> DoubleArray(0)
+            SoundPack.VELVET_FELT -> synthesizeForVelvetFelt(effect, variant)
+            SoundPack.GRANDMASTER_IVORY -> synthesizeForGrandmasterIvory(effect, variant)
         }
         return toPcm16(raw)
     }
@@ -152,68 +147,7 @@ object ChessSoundSynthesizer {
         )
     }
 
-    // ===================================================== 2. MARBLE STONE
-
-    private fun synthesizeForStone(effect: ChessSoundEffect, variant: Int): DoubleArray = when (effect) {
-        ChessSoundEffect.MOVE -> {
-            val pitch = pitchVariant(variant)
-            val bright = crispVariant(variant)
-            addSubtleRoomTail(synthStoneImpact(82, pitch, 0.82, bright, 211 + variant * 31), 34, 0.18)
-        }
-        ChessSoundEffect.CAPTURE -> {
-            val clink = synthStoneImpact(58, 1.54, 0.78, 1.45, 313)
-            val plant = synthStoneImpact(104, 0.86, 0.92, 1.15, 337)
-            addSubtleRoomTail(mixWithOffset(clink, plant, 16), 42, 0.20)
-        }
-        ChessSoundEffect.CASTLE -> {
-            val king = synthStoneImpact(74, 0.91, 0.78, 0.95, 401)
-            val rook = synthStoneImpact(86, 1.12, 0.88, 1.18, 419)
-            addSubtleRoomTail(mixWithOffset(king, rook, 92), 38, 0.18)
-        }
-        ChessSoundEffect.CHECK -> layerCheckOvertone(
-            synthStoneImpact(82, 1.08, 0.80, 1.22, 503),
-            doubleArrayOf(880.00, 1318.51, 1760.00), 230, 15.5, 0.30
-        )
-        ChessSoundEffect.PROMOTE -> synthPromoteArpeggio(
-            synthStoneImpact(72, 1.05, 0.72, 1.10, 601),
-            doubleArrayOf(523.25, 659.25, 783.99, 1046.50), brightness = 0.34, decay = 13.0
-        )
-        ChessSoundEffect.GAME_START -> synthHarmonicChord(doubleArrayOf(293.66, 369.99, 440.00, 587.33), 340, 0.60, 0.30)
-        ChessSoundEffect.GAME_END -> synthHarmonicChord(doubleArrayOf(261.63, 329.63, 392.00), 360, 0.62, 0.30)
-        ChessSoundEffect.GAME_END_WIN -> synthWinCadence(doubleArrayOf(293.66, 369.99, 440.00, 587.33), 0.30)
-        ChessSoundEffect.GAME_END_DRAW -> synthHarmonicChord(doubleArrayOf(293.66, 349.23, 440.00), 320, 0.54, 0.26)
-        ChessSoundEffect.ILLEGAL_MOVE -> mixWithOffset(
-            synthStoneImpact(46, 0.72, 0.50, 0.50, 701),
-            synthStoneImpact(52, 0.62, 0.44, 0.40, 719),
-            48
-        )
-    }
-
-    private fun synthStoneImpact(durationMs: Int, pitchMult: Double, gain: Double, brightness: Double, seed: Int): DoubleArray {
-        val modes = listOf(
-            Mode(215.0 * pitchMult, 196.0 * pitchMult, 64.0, 0.36, 0.0),
-            Mode(685.0 * pitchMult, 665.0 * pitchMult, 88.0, 0.42, 0.5),
-            Mode(1390.0 * pitchMult, 1365.0 * pitchMult, 128.0, 0.38 * brightness, 1.3),
-            Mode(2540.0 * pitchMult, 2505.0 * pitchMult, 195.0, 0.30 * brightness, 0.2),
-            Mode(3920.0 * pitchMult, 3870.0 * pitchMult, 290.0, 0.17 * brightness, 1.9)
-        )
-        return runModalImpact(
-            durationMs = durationMs,
-            modes = modes,
-            attackSec = 0.0004,
-            lpHz = 520.0,
-            lpDecay = 170.0,
-            lpAmp = 0.22,
-            bpHz = 3150.0 * pitchMult,
-            bpQ = 2.2,
-            bpDecay = 520.0,
-            bpAmp = 0.78 * brightness,
-            gain = gain,
-            seed = seed
-        )
-    }
-
-    // ============================================== 3. TOURNAMENT CLASSIC
+    // ============================================== 2. TOURNAMENT CLASSIC
     // Crisp, punchy weighted plastic-on-vinyl club chess feel
 
     private fun synthesizeForTournament(effect: ChessSoundEffect, variant: Int): DoubleArray = when (effect) {
@@ -277,254 +211,129 @@ object ChessSoundSynthesizer {
         )
     }
 
-    // ================================================== 4. OBSIDIAN GLASS
-    // Clean, crystalline tap with subtle translucent shimmer resonance
+    // ================================================== 3. VELVET FELT
+    // Soft baize & muted felt thump: warm plush acoustic cushion with zero harsh highs
 
-    private fun synthesizeForGlass(effect: ChessSoundEffect, variant: Int): DoubleArray = when (effect) {
-        ChessSoundEffect.MOVE -> {
-            val pitch = pitchVariant(variant)
-            val sheen = crispVariant(variant)
-            addSubtleRoomTail(synthGlassImpact(96, pitch, 0.78, sheen, 1009 + variant * 23), 42, 0.22)
-        }
-        ChessSoundEffect.CAPTURE -> {
-            val chimeClink = synthGlassImpact(68, 1.48, 0.74, 1.38, 1021)
-            val crystalDrop = synthGlassImpact(118, 0.89, 0.88, 1.15, 1033)
-            addSubtleRoomTail(mixWithOffset(chimeClink, crystalDrop, 17), 48, 0.24)
-        }
-        ChessSoundEffect.CASTLE -> {
-            val king = synthGlassImpact(86, 0.92, 0.74, 0.96, 1049)
-            val rook = synthGlassImpact(98, 1.12, 0.84, 1.16, 1061)
-            addSubtleRoomTail(mixWithOffset(king, rook, 94), 44, 0.22)
-        }
-        ChessSoundEffect.CHECK -> layerCheckOvertone(
-            synthGlassImpact(92, 1.08, 0.76, 1.18, 1069),
-            doubleArrayOf(1046.50, 1567.98, 2093.00), 250, 13.5, 0.28
-        )
-        ChessSoundEffect.PROMOTE -> synthPromoteArpeggio(
-            synthGlassImpact(84, 1.06, 0.70, 1.10, 1087),
-            doubleArrayOf(659.25, 880.00, 1046.50, 1318.51), brightness = 0.42, decay = 11.5
-        )
-        ChessSoundEffect.GAME_START -> synthHarmonicChord(doubleArrayOf(392.00, 493.88, 587.33, 783.99), 360, 0.56, 0.38)
-        ChessSoundEffect.GAME_END -> synthHarmonicChord(doubleArrayOf(329.63, 440.00, 523.25), 370, 0.56, 0.38)
-        ChessSoundEffect.GAME_END_WIN -> synthWinCadence(doubleArrayOf(392.00, 493.88, 587.33, 783.99), 0.38)
-        ChessSoundEffect.GAME_END_DRAW -> synthHarmonicChord(doubleArrayOf(349.23, 440.00, 523.25), 340, 0.50, 0.34)
-        ChessSoundEffect.ILLEGAL_MOVE -> mixWithOffset(
-            synthGlassImpact(50, 0.74, 0.46, 0.48, 1097),
-            synthGlassImpact(56, 0.64, 0.42, 0.38, 1109),
-            50
-        )
-    }
-
-    private fun synthGlassImpact(durationMs: Int, pitchMult: Double, gain: Double, sheen: Double, seed: Int): DoubleArray {
-        // Tempered glass high-Q crystalline harmonic shimmer + grounded low-mid base cushion
-        val modes = listOf(
-            Mode(235.0 * pitchMult, 224.0 * pitchMult, 72.0, 0.28, 0.0),
-            Mode(1140.0 * pitchMult, 1136.0 * pitchMult, 66.0, 0.38, 0.3),
-            Mode(2285.0 * pitchMult, 2280.0 * pitchMult, 82.0, 0.34 * sheen, 1.2),
-            Mode(3510.0 * pitchMult, 3502.0 * pitchMult, 118.0, 0.22 * sheen, 2.1),
-            Mode(4920.0 * pitchMult, 4910.0 * pitchMult, 175.0, 0.12 * sheen, 0.7)
-        )
-        return runModalImpact(
-            durationMs = durationMs,
-            modes = modes,
-            attackSec = 0.0003,
-            lpHz = 440.0,
-            lpDecay = 185.0,
-            lpAmp = 0.16,
-            bpHz = 4150.0 * pitchMult,
-            bpQ = 3.2,
-            bpDecay = 620.0,
-            bpAmp = 0.64 * sheen,
-            gain = gain,
-            seed = seed
-        )
-    }
-
-    // =================================================== 5. GILDED METAL
-    // Heavy, refined solid-brass / brushed-steel metallic clink
-
-    private fun synthesizeForMetal(effect: ChessSoundEffect, variant: Int): DoubleArray = when (effect) {
-        ChessSoundEffect.MOVE -> {
-            val pitch = pitchVariant(variant)
-            val luster = crispVariant(variant)
-            addSubtleRoomTail(synthMetalImpact(105, pitch, 0.84, luster, 1201 + variant * 29), 40, 0.20)
-        }
-        ChessSoundEffect.CAPTURE -> {
-            val brassClink = synthMetalImpact(74, 1.44, 0.78, 1.36, 1217)
-            val heavyPlant = synthMetalImpact(126, 0.82, 0.94, 1.12, 1231)
-            val out = mixWithOffset(brassClink, heavyPlant, 17)
-            addSubPunch(out, 78, 118.0, 32.0, 0.26)
-            addSubtleRoomTail(out, 46, 0.22)
-        }
-        ChessSoundEffect.CASTLE -> {
-            val king = synthMetalImpact(92, 0.89, 0.80, 0.95, 1249)
-            val rook = synthMetalImpact(106, 1.11, 0.88, 1.15, 1259)
-            addSubtleRoomTail(mixWithOffset(king, rook, 98), 42, 0.20)
-        }
-        ChessSoundEffect.CHECK -> layerCheckOvertone(
-            synthMetalImpact(98, 1.07, 0.82, 1.20, 1277),
-            doubleArrayOf(740.00, 1108.73, 1479.98), 245, 13.0, 0.34
-        )
-        ChessSoundEffect.PROMOTE -> synthPromoteArpeggio(
-            synthMetalImpact(88, 1.04, 0.76, 1.08, 1289),
-            doubleArrayOf(523.25, 659.25, 783.99, 1046.50), brightness = 0.38, decay = 11.8
-        )
-        ChessSoundEffect.GAME_START -> synthHarmonicChord(doubleArrayOf(220.00, 277.18, 329.63, 440.00), 360, 0.62, 0.34)
-        ChessSoundEffect.GAME_END -> synthHarmonicChord(doubleArrayOf(246.94, 311.13, 369.99), 370, 0.62, 0.34)
-        ChessSoundEffect.GAME_END_WIN -> synthWinCadence(doubleArrayOf(220.00, 277.18, 329.63, 440.00), 0.34)
-        ChessSoundEffect.GAME_END_DRAW -> synthHarmonicChord(doubleArrayOf(246.94, 293.66, 369.99), 340, 0.54, 0.30)
-        ChessSoundEffect.ILLEGAL_MOVE -> mixWithOffset(
-            synthMetalImpact(56, 0.70, 0.50, 0.45, 1301),
-            synthMetalImpact(60, 0.62, 0.45, 0.36, 1319),
-            52
-        )
-    }
-
-    private fun synthMetalImpact(durationMs: Int, pitchMult: Double, gain: Double, luster: Double, seed: Int): DoubleArray {
-        // Forged brass weight (deep solid core + refined inharmonic bell-like partials)
-        val modes = listOf(
-            Mode(175.0 * pitchMult, 162.0 * pitchMult, 52.0, 0.46, 0.0),
-            Mode(895.0 * pitchMult, 888.0 * pitchMult, 58.0, 0.36, 0.8),
-            Mode(1740.0 * pitchMult, 1732.0 * pitchMult, 74.0, 0.30 * luster, 1.5),
-            Mode(2960.0 * pitchMult, 2950.0 * pitchMult, 105.0, 0.22 * luster, 0.4),
-            Mode(4580.0 * pitchMult, 4565.0 * pitchMult, 165.0, 0.14 * luster, 2.3)
-        )
-        return runModalImpact(
-            durationMs = durationMs,
-            modes = modes,
-            attackSec = 0.00035,
-            lpHz = 480.0,
-            lpDecay = 155.0,
-            lpAmp = 0.24,
-            bpHz = 3450.0 * pitchMult,
-            bpQ = 2.8,
-            bpDecay = 540.0,
-            bpAmp = 0.58 * luster,
-            gain = gain,
-            seed = seed
-        )
-    }
-
-    // ================================================== 6. MINIMALIST ZEN
-    // Soft, muted hollow bamboo & warm wool felt acoustic taps
-
-    private fun synthesizeForZen(effect: ChessSoundEffect, variant: Int): DoubleArray = when (effect) {
+    private fun synthesizeForVelvetFelt(effect: ChessSoundEffect, variant: Int): DoubleArray = when (effect) {
         ChessSoundEffect.MOVE -> {
             val pitch = pitchVariant(variant)
             val warmth = crispVariant(variant)
-            addSubtleRoomTail(synthZenImpact(88, pitch, 0.80, warmth, 1409 + variant * 17), 36, 0.18)
+            addSubtleRoomTail(synthVelvetFeltImpact(88, pitch, 0.90, warmth, 1409 + variant * 19), 34, 0.16)
         }
         ChessSoundEffect.CAPTURE -> {
-            val softTap = synthZenImpact(58, 1.32, 0.66, 1.15, 1423)
-            val warmBody = synthZenImpact(104, 0.88, 0.86, 1.00, 1439)
-            addSubtleRoomTail(mixWithOffset(softTap, warmBody, 18), 44, 0.20)
+            val feltBrush = synthVelvetFeltImpact(56, 1.32, 0.72, 1.18, 1423)
+            val plushPlant = synthVelvetFeltImpact(104, 0.86, 0.96, 1.04, 1439)
+            val out = mixWithOffset(feltBrush, plushPlant, 18)
+            addSubPunch(out, 68, 96.0, 28.0, 0.24)
+            addSubtleRoomTail(out, 42, 0.18)
         }
         ChessSoundEffect.CASTLE -> {
-            val king = synthZenImpact(78, 0.93, 0.74, 0.92, 1451)
-            val rook = synthZenImpact(88, 1.09, 0.80, 1.05, 1471)
-            addSubtleRoomTail(mixWithOffset(king, rook, 105), 40, 0.18)
+            val king = synthVelvetFeltImpact(80, 0.92, 0.84, 0.94, 1451)
+            val rook = synthVelvetFeltImpact(90, 1.08, 0.90, 1.06, 1471)
+            addSubtleRoomTail(mixWithOffset(king, rook, 102), 38, 0.16)
         }
         ChessSoundEffect.CHECK -> layerCheckOvertone(
-            synthZenImpact(84, 1.05, 0.76, 1.05, 1481),
-            doubleArrayOf(523.25, 783.99, 1046.50), 240, 14.0, 0.26
+            synthVelvetFeltImpact(86, 1.04, 0.86, 1.08, 1481),
+            doubleArrayOf(493.88, 739.99, 987.77), 235, 14.5, 0.28
         )
         ChessSoundEffect.PROMOTE -> synthPromoteArpeggio(
-            synthZenImpact(76, 1.04, 0.68, 1.00, 1489),
-            doubleArrayOf(440.00, 523.25, 659.25, 880.00), brightness = 0.12, decay = 13.5
+            synthVelvetFeltImpact(78, 1.04, 0.78, 1.02, 1489),
+            doubleArrayOf(440.00, 554.37, 659.25, 880.00), brightness = 0.12, decay = 13.5
         )
-        ChessSoundEffect.GAME_START -> synthHarmonicChord(doubleArrayOf(261.63, 293.66, 392.00, 523.25), 360, 0.52, 0.10)
-        ChessSoundEffect.GAME_END -> synthHarmonicChord(doubleArrayOf(220.00, 293.66, 392.00), 380, 0.54, 0.10)
-        ChessSoundEffect.GAME_END_WIN -> synthWinCadence(doubleArrayOf(261.63, 329.63, 392.00, 523.25), 0.10)
-        ChessSoundEffect.GAME_END_DRAW -> synthHarmonicChord(doubleArrayOf(220.00, 261.63, 329.63), 340, 0.48, 0.10)
+        ChessSoundEffect.GAME_START -> synthHarmonicChord(doubleArrayOf(220.00, 277.18, 329.63, 440.00), 350, 0.58, 0.10)
+        ChessSoundEffect.GAME_END -> synthHarmonicChord(doubleArrayOf(246.94, 293.66, 369.99), 360, 0.58, 0.10)
+        ChessSoundEffect.GAME_END_WIN -> synthWinCadence(doubleArrayOf(261.63, 329.63, 392.00, 523.25), 0.12)
+        ChessSoundEffect.GAME_END_DRAW -> synthHarmonicChord(doubleArrayOf(220.00, 261.63, 329.63), 330, 0.52, 0.10)
         ChessSoundEffect.ILLEGAL_MOVE -> mixWithOffset(
-            synthZenImpact(50, 0.78, 0.46, 0.50, 1499),
-            synthZenImpact(56, 0.68, 0.40, 0.40, 1511),
-            56
+            synthVelvetFeltImpact(52, 0.76, 0.54, 0.52, 1499),
+            synthVelvetFeltImpact(58, 0.66, 0.48, 0.44, 1511),
+            54
         )
     }
 
-    private fun synthZenImpact(durationMs: Int, pitchMult: Double, gain: Double, warmth: Double, seed: Int): DoubleArray {
-        // Gentle rounded-attack hollow bamboo resonance + soft wool felt brush (zero harsh highs)
+    private fun synthVelvetFeltImpact(durationMs: Int, pitchMult: Double, gain: Double, warmth: Double, seed: Int): DoubleArray {
+        // Rounded plush wool-felt base settling softly onto a green baize chess table
         val modes = listOf(
-            Mode(295.0 * pitchMult, 276.0 * pitchMult, 46.0, 0.58, 0.0),
-            Mode(585.0 * pitchMult, 565.0 * pitchMult, 68.0, 0.34, 0.4),
-            Mode(960.0 * pitchMult, 935.0 * pitchMult, 120.0, 0.14 * warmth, 1.2)
+            Mode(118.0 * pitchMult, 86.0 * pitchMult, 44.0, 0.62, 0.0),
+            Mode(226.0 * pitchMult, 184.0 * pitchMult, 64.0, 0.42, 0.5),
+            Mode(445.0 * pitchMult, 410.0 * pitchMult, 110.0, 0.18 * warmth, 1.1)
         )
         return runModalImpact(
             durationMs = durationMs,
             modes = modes,
-            attackSec = 0.0026,
-            lpHz = 560.0 * pitchMult,
+            attackSec = 0.0024,
+            lpHz = 490.0 * pitchMult,
             lpDecay = 125.0,
-            lpAmp = 0.34,
-            bpHz = 880.0 * pitchMult,
-            bpQ = 1.4,
-            bpDecay = 290.0,
-            bpAmp = 0.14 * warmth,
+            lpAmp = 0.42,
+            bpHz = 780.0 * pitchMult,
+            bpQ = 1.3,
+            bpDecay = 280.0,
+            bpAmp = 0.16 * warmth,
             gain = gain,
             seed = seed
         )
     }
 
-    // ============================================== 7. MECHANICAL TACTILE
-    // Sharp, satisfying custom tactile switch clicks + thocky PBT bottom-out
+    // ============================================== 4. GRANDMASTER IVORY
+    // Crisp, authoritative weighted ivory-on-ebony luxury Staunton snap
 
-    private fun synthesizeForMechanical(effect: ChessSoundEffect, variant: Int): DoubleArray = when (effect) {
+    private fun synthesizeForGrandmasterIvory(effect: ChessSoundEffect, variant: Int): DoubleArray = when (effect) {
         ChessSoundEffect.MOVE -> {
             val pitch = pitchVariant(variant)
             val snap = crispVariant(variant)
-            addSubtleRoomTail(synthMechanicalImpact(56, pitch, 0.88, snap, 1601 + variant * 23), 16, 0.08)
+            addSubtleRoomTail(synthGrandmasterIvoryImpact(78, pitch, 0.88, snap, 1601 + variant * 23), 30, 0.16)
         }
         ChessSoundEffect.CAPTURE -> {
-            val switchClick = synthMechanicalImpact(36, 1.38, 0.80, 1.45, 1613)
-            val thockDown = synthMechanicalImpact(68, 0.86, 0.96, 1.25, 1627)
-            val out = mixWithOffset(switchClick, thockDown, 13)
-            addSubPunch(out, 46, 148.0, 48.0, 0.22)
-            addSubtleRoomTail(out, 18, 0.10)
+            val ivoryClack = synthGrandmasterIvoryImpact(50, 1.54, 0.80, 1.48, 1613)
+            val weightedDrop = synthGrandmasterIvoryImpact(98, 0.85, 0.96, 1.18, 1627)
+            val out = mixWithOffset(ivoryClack, weightedDrop, 15)
+            addSubPunch(out, 66, 128.0, 36.0, 0.24)
+            addSubtleRoomTail(out, 38, 0.18)
         }
         ChessSoundEffect.CASTLE -> {
-            val king = synthMechanicalImpact(52, 0.94, 0.84, 1.0, 1637)
-            val rook = synthMechanicalImpact(58, 1.12, 0.90, 1.2, 1657)
-            addSubtleRoomTail(mixWithOffset(king, rook, 78), 18, 0.09)
+            val king = synthGrandmasterIvoryImpact(72, 0.92, 0.82, 0.98, 1637)
+            val rook = synthGrandmasterIvoryImpact(84, 1.12, 0.90, 1.18, 1657)
+            addSubtleRoomTail(mixWithOffset(king, rook, 90), 34, 0.16)
         }
         ChessSoundEffect.CHECK -> layerCheckOvertone(
-            synthMechanicalImpact(60, 1.12, 0.86, 1.28, 1667),
-            doubleArrayOf(783.99, 1174.66, 1567.98), 190, 21.0, 0.30
+            synthGrandmasterIvoryImpact(82, 1.09, 0.84, 1.24, 1667),
+            doubleArrayOf(698.46, 1046.50, 1396.91), 220, 16.5, 0.32
         )
         ChessSoundEffect.PROMOTE -> synthPromoteArpeggio(
-            synthMechanicalImpact(56, 1.08, 0.80, 1.18, 1693),
-            doubleArrayOf(587.33, 783.99, 987.77, 1174.66), brightness = 0.32, decay = 19.0
+            synthGrandmasterIvoryImpact(76, 1.06, 0.78, 1.14, 1693),
+            doubleArrayOf(587.33, 739.99, 880.00, 1174.66), brightness = 0.30, decay = 15.0
         )
-        ChessSoundEffect.GAME_START -> synthHarmonicChord(doubleArrayOf(293.66, 369.99, 440.00), 260, 0.60, 0.28)
-        ChessSoundEffect.GAME_END -> synthHarmonicChord(doubleArrayOf(261.63, 329.63, 392.00), 290, 0.60, 0.28)
+        ChessSoundEffect.GAME_START -> synthHarmonicChord(doubleArrayOf(293.66, 369.99, 440.00, 587.33), 320, 0.62, 0.28)
+        ChessSoundEffect.GAME_END -> synthHarmonicChord(doubleArrayOf(261.63, 329.63, 392.00), 330, 0.62, 0.28)
         ChessSoundEffect.GAME_END_WIN -> synthWinCadence(doubleArrayOf(293.66, 369.99, 440.00, 587.33), 0.28)
-        ChessSoundEffect.GAME_END_DRAW -> synthHarmonicChord(doubleArrayOf(293.66, 349.23, 440.00), 270, 0.54, 0.24)
+        ChessSoundEffect.GAME_END_DRAW -> synthHarmonicChord(doubleArrayOf(293.66, 349.23, 440.00), 310, 0.56, 0.24)
         ChessSoundEffect.ILLEGAL_MOVE -> mixWithOffset(
-            synthMechanicalImpact(36, 0.72, 0.56, 0.70, 1709),
-            synthMechanicalImpact(40, 0.62, 0.50, 0.55, 1721),
-            42
+            synthGrandmasterIvoryImpact(46, 0.72, 0.56, 0.62, 1709),
+            synthGrandmasterIvoryImpact(50, 0.63, 0.50, 0.52, 1721),
+            46
         )
     }
 
-    private fun synthMechanicalImpact(durationMs: Int, pitchMult: Double, gain: Double, snap: Double, seed: Int): DoubleArray {
-        // Ultra-fast tactile leaf actuation snap + dense thocky PBT bottom-out housing
+    private fun synthGrandmasterIvoryImpact(durationMs: Int, pitchMult: Double, gain: Double, snap: Double, seed: Int): DoubleArray {
+        // Dense weighted ivory body + articulate ebony table snap + subtle polished click
         val modes = listOf(
-            Mode(248.0 * pitchMult, 198.0 * pitchMult, 88.0, 0.52, 0.0),
-            Mode(580.0 * pitchMult, 540.0 * pitchMult, 128.0, 0.36, 0.5),
-            Mode(2150.0 * pitchMult, 2090.0 * pitchMult, 310.0, 0.28 * snap, 1.1),
-            Mode(4450.0 * pitchMult, 4380.0 * pitchMult, 520.0, 0.24 * snap, 0.2)
+            Mode(184.0 * pitchMult, 146.0 * pitchMult, 58.0, 0.54, 0.0),
+            Mode(545.0 * pitchMult, 505.0 * pitchMult, 82.0, 0.44, 0.4),
+            Mode(1185.0 * pitchMult, 1140.0 * pitchMult, 132.0, 0.30 * snap, 1.1),
+            Mode(2140.0 * pitchMult, 2080.0 * pitchMult, 205.0, 0.20 * snap, 1.9),
+            Mode(3280.0 * pitchMult, 3210.0 * pitchMult, 310.0, 0.12 * snap, 0.6)
         )
         return runModalImpact(
             durationMs = durationMs,
             modes = modes,
-            attackSec = 0.00022,
-            lpHz = 640.0,
-            lpDecay = 190.0,
-            lpAmp = 0.26,
-            bpHz = 4100.0 * pitchMult,
-            bpQ = 2.6,
-            bpDecay = 720.0,
-            bpAmp = 0.92 * snap,
+            attackSec = 0.00045,
+            lpHz = 620.0 * pitchMult,
+            lpDecay = 160.0,
+            lpAmp = 0.30,
+            bpHz = 2420.0 * pitchMult,
+            bpQ = 2.0,
+            bpDecay = 500.0,
+            bpAmp = 0.68 * snap,
             gain = gain,
             seed = seed
         )

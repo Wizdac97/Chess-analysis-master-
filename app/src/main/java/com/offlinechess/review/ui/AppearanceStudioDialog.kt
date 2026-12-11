@@ -77,10 +77,10 @@ private data class LuxuryEditionPreset(
 
 private val CuratedEditions = listOf(
     LuxuryEditionPreset("Royal Walnut", BoardTheme.WOOD_BROWN, PieceSet.ROYAL_STAUNTON, SoundPack.WOOD),
-    LuxuryEditionPreset("Carrara Studio", BoardTheme.CARRARA_MARBLE, PieceSet.MARBLE, SoundPack.STONE),
-    LuxuryEditionPreset("Obsidian Gold", BoardTheme.OBSIDIAN_GOLD, PieceSet.GILDED, SoundPack.METAL),
-    LuxuryEditionPreset("Verde Imperiale", BoardTheme.EMERALD_MARBLE, PieceSet.ROYAL_STAUNTON, SoundPack.GLASS),
-    LuxuryEditionPreset("Rosewood Zen", BoardTheme.ROSEWOOD, PieceSet.PORCELAIN, SoundPack.ZEN),
+    LuxuryEditionPreset("Carrara Studio", BoardTheme.CARRARA_MARBLE, PieceSet.MARBLE, SoundPack.GRANDMASTER_IVORY),
+    LuxuryEditionPreset("Obsidian Gold", BoardTheme.OBSIDIAN_GOLD, PieceSet.GILDED, SoundPack.GRANDMASTER_IVORY),
+    LuxuryEditionPreset("Verde Imperiale", BoardTheme.EMERALD_MARBLE, PieceSet.ROYAL_STAUNTON, SoundPack.VELVET_FELT),
+    LuxuryEditionPreset("Rosewood Velvet", BoardTheme.ROSEWOOD, PieceSet.PORCELAIN, SoundPack.VELVET_FELT),
     LuxuryEditionPreset("Tournament", BoardTheme.CLASSIC_GREEN, PieceSet.NEO, SoundPack.TOURNAMENT)
 )
 
@@ -321,7 +321,7 @@ fun AppearanceStudioDialog(
                         }
                     }
 
-                    // Clean 2-column grid of all 8 sound profiles matching dark-luxury design language
+                    // Clean 2x2 grid of all 4 sound profiles matching dark-luxury design language
                     val packRows = SoundPack.values().toList().chunked(2)
                     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         packRows.forEach { rowPacks ->
@@ -756,7 +756,7 @@ private fun SoundPackCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
         ) {
-            // Bespoke vector material/acoustic glyph for each of the 8 profiles
+            // Bespoke vector material/acoustic glyph for each of the 4 soundscapes
             Canvas(modifier = Modifier.size(21.dp)) {
                 val tint = if (selected) ChessDesignTokens.AccentGoldHighlight else ChessDesignTokens.TextSecondary
                 val w = size.width
@@ -765,6 +765,7 @@ private fun SoundPackCard(
                 val sw = w * 0.105f
                 when (pack) {
                     SoundPack.WOOD -> {
+                        // Warm acoustic wood-grain equalizer bars
                         val bars = floatArrayOf(0.34f, 0.72f, 0.94f, 0.56f, 0.30f)
                         val step = w / (bars.size + 1)
                         bars.forEachIndexed { idx, frac ->
@@ -773,17 +774,8 @@ private fun SoundPackCard(
                             drawLine(tint, Offset(x, cy - hh), Offset(x, cy + hh), sw, StrokeCap.Round)
                         }
                     }
-                    SoundPack.STONE -> {
-                        val bars = floatArrayOf(0.46f, 0.96f, 0.44f, 0.84f, 0.36f)
-                        val step = w / (bars.size + 1)
-                        bars.forEachIndexed { idx, frac ->
-                            val x = step * (idx + 1)
-                            val hh = h * 0.40f * frac
-                            drawLine(tint, Offset(x, cy - hh), Offset(x, cy + hh), sw, StrokeCap.Round)
-                        }
-                    }
                     SoundPack.TOURNAMENT -> {
-                        // Crisp club shield / weighted pawn silhouette
+                        // Crisp club weighted pawn silhouette
                         drawCircle(tint, radius = w * 0.18f, center = Offset(w * 0.50f, h * 0.28f))
                         val base = Path().apply {
                             moveTo(w * 0.34f, h * 0.48f)
@@ -794,29 +786,11 @@ private fun SoundPackCard(
                         }
                         drawPath(base, color = tint)
                     }
-                    SoundPack.GLASS -> {
-                        // Faceted obsidian crystal diamond
-                        val prism = Path().apply {
-                            moveTo(w * 0.50f, h * 0.10f)
-                            lineTo(w * 0.86f, h * 0.50f)
-                            lineTo(w * 0.50f, h * 0.90f)
-                            lineTo(w * 0.14f, h * 0.50f)
-                            close()
-                        }
-                        drawPath(prism, color = tint, style = Stroke(width = sw, join = StrokeJoin.Round))
-                        drawLine(tint.copy(alpha = 0.65f), Offset(w * 0.50f, h * 0.26f), Offset(w * 0.68f, h * 0.50f), sw * 0.75f, StrokeCap.Round)
-                    }
-                    SoundPack.METAL -> {
-                        // Concentric resonant forged-metal rings
-                        drawCircle(tint, radius = w * 0.40f, center = Offset(w * 0.5f, cy), style = Stroke(width = sw))
-                        drawCircle(tint.copy(alpha = 0.72f), radius = w * 0.21f, center = Offset(w * 0.5f, cy), style = Stroke(width = sw * 0.85f))
-                        drawCircle(tint, radius = w * 0.07f, center = Offset(w * 0.5f, cy))
-                    }
-                    SoundPack.ZEN -> {
-                        // Tranquil minimalist bamboo / water ripple arcs
-                        drawCircle(tint, radius = w * 0.12f, center = Offset(w * 0.5f, cy))
+                    SoundPack.VELVET_FELT -> {
+                        // Plush rounded felt cushion waves / soft acoustic arc
+                        drawCircle(tint, radius = w * 0.12f, center = Offset(w * 0.50f, cy))
                         drawArc(
-                            color = tint.copy(alpha = 0.85f),
+                            color = tint.copy(alpha = 0.88f),
                             startAngle = -140f,
                             sweepAngle = 280f,
                             useCenter = false,
@@ -825,29 +799,25 @@ private fun SoundPackCard(
                             style = Stroke(width = sw, cap = StrokeCap.Round)
                         )
                     }
-                    SoundPack.MECHANICAL -> {
-                        // Tactile keyswitch cap + stem cross
+                    SoundPack.GRANDMASTER_IVORY -> {
+                        // Weighted Grandmaster crown crest
+                        val crown = Path().apply {
+                            moveTo(w * 0.16f, h * 0.74f)
+                            lineTo(w * 0.22f, h * 0.32f)
+                            lineTo(w * 0.40f, h * 0.52f)
+                            lineTo(w * 0.50f, h * 0.22f)
+                            lineTo(w * 0.60f, h * 0.52f)
+                            lineTo(w * 0.78f, h * 0.32f)
+                            lineTo(w * 0.84f, h * 0.74f)
+                            close()
+                        }
+                        drawPath(crown, color = tint, style = Stroke(width = sw, join = StrokeJoin.Round))
                         drawRoundRect(
                             color = tint,
-                            topLeft = Offset(w * 0.15f, h * 0.18f),
-                            size = Size(w * 0.70f, h * 0.64f),
-                            cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
-                            style = Stroke(width = sw)
+                            topLeft = Offset(w * 0.18f, h * 0.78f),
+                            size = Size(w * 0.64f, h * 0.10f),
+                            cornerRadius = CornerRadius(w * 0.05f, w * 0.05f)
                         )
-                        drawLine(tint, Offset(w * 0.36f, cy), Offset(w * 0.64f, cy), sw, StrokeCap.Round)
-                        drawLine(tint, Offset(w * 0.50f, h * 0.36f), Offset(w * 0.50f, h * 0.64f), sw, StrokeCap.Round)
-                    }
-                    SoundPack.SILENT -> {
-                        // Crisp vibration/haptic wave bars flanking central device
-                        drawRoundRect(
-                            color = tint,
-                            topLeft = Offset(w * 0.35f, h * 0.22f),
-                            size = Size(w * 0.30f, h * 0.56f),
-                            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
-                            style = Stroke(width = sw)
-                        )
-                        drawLine(tint.copy(alpha = 0.85f), Offset(w * 0.18f, h * 0.34f), Offset(w * 0.18f, h * 0.66f), sw, StrokeCap.Round)
-                        drawLine(tint.copy(alpha = 0.85f), Offset(w * 0.82f, h * 0.34f), Offset(w * 0.82f, h * 0.66f), sw, StrokeCap.Round)
                     }
                 }
             }

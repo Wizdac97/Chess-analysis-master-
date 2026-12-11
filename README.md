@@ -22,7 +22,7 @@ An offline Android chess game review, live MultiPV analysis, and screenshot boar
   - One-tap **Copy FEN**, **Copy PGN**, **Share PGN**, and **Share Game Report**.
   - Offline Saved Games library with search, source filters (All / Online / PGN / Scans), and **cached Game Review persistence** so reopening reviewed games restores accuracy & classifications instantly.
 - **Luxury Appearance & Procedural Audio**:
-  - 7 procedural board finishes, 5 sculpted vector piece sets, physics move animations, expressive coach avatar, and 8 synthesized PCM soundscapes.
+  - 7 procedural board finishes, 5 sculpted vector piece sets, physics move animations, expressive coach avatar, and 4 synthesized PCM soundscapes.
 
 ## Packaging a Stockfish Release
 

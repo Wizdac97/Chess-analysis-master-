@@ -97,7 +97,7 @@ fun MoveListStrip(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(44.dp)
             .background(ChessDesignTokens.SurfaceRecessed)
             .border(0.5.dp, ChessDesignTokens.BorderSubtle)
             .padding(horizontal = 4.dp)

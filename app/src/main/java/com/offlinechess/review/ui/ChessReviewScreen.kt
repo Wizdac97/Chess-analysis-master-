@@ -7,12 +7,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +29,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +58,7 @@ import com.offlinechess.review.chess.PieceType
 import com.offlinechess.review.ui.ChessPieceRenderer.drawPiece
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 @Composable
 fun ChessReviewScreen(
@@ -116,7 +117,6 @@ fun ChessReviewScreen(
             onStartReview = { viewModel.startInteractiveReviewFromReport() },
             onJumpToMove = { viewModel.jumpToPlyFromReport(it) },
             onOpenGames = { showGamesMenuDialog = true },
-            onOpenAppearance = { showAppearanceStudioDialog = true },
             onOpenSettings = { showEngineDialog = true },
             onSaveGame = { showSaveGameDialog = true },
             onCancelReview = { viewModel.cancelFullGameReview() },
@@ -127,6 +127,45 @@ fun ChessReviewScreen(
     } else {
         val activeNode = state.moves.getOrNull(state.currentPly - 1)
         val activeEval = if (state.currentPly > 0) state.evaluationsByPly[state.currentPly] else null
+        val demo = state.engineLineDemo
+        val bannerMsg = state.statusBannerMessage
+
+        LaunchedEffect(bannerMsg) {
+            if (bannerMsg != null) {
+                delay(3800L)
+                viewModel.dismissBanner()
+            }
+        }
+
+        val reviewProgress: Float? = if (state.isFullReviewRunning) {
+            if (state.reviewTotalPlies > 0) {
+                (state.reviewProgressPly.toFloat() / state.reviewTotalPlies.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+        } else null
+
+        val topBarSubtitle: String? = when {
+            demo != null -> "${demo.label} (${demo.stepIndex}/${demo.totalSteps})"
+            state.isFullReviewRunning -> "Review ${state.reviewProgressPly}/${state.reviewTotalPlies} (d${state.analysisSpeed.depth})"
+            state.isBranchedVariation -> "Custom variation"
+            else -> null
+        }
+        val topBarActionLabel: String? = when {
+            demo != null -> "Back"
+            state.isFullReviewRunning -> "Pause"
+            state.isBranchedVariation -> "Back"
+            else -> null
+        }
+        val onTopBarAction: (() -> Unit)? = when {
+            demo != null -> { { viewModel.stopEngineLineDemo() } }
+            state.isFullReviewRunning -> { { viewModel.cancelFullGameReview() } }
+            state.isBranchedVariation -> { { viewModel.returnToMainlineGame() } }
+            else -> null
+        }
+        val topBarSubtitleAccent: Color = when {
+            demo != null -> ChessDesignTokens.AccentGoldHighlight
+            state.isFullReviewRunning -> ChessDesignTokens.AccentGreenHighlight
+            else -> ChessDesignTokens.TextSecondary
+        }
 
         Box(
             modifier = Modifier
@@ -136,130 +175,25 @@ fun ChessReviewScreen(
                 .navigationBarsPadding()
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // 1. Sleek Luxury Top Bar
+                // 1. Fixed-Height Luxury Top Bar (with inline progress & status so board never shifts)
                 ChessComTopBar(
                     title = if (state.moves.isEmpty() && activeNode == null) "Analysis Board" else "Game Review",
                     onBack = {
                         if (state.moves.isEmpty()) showGamesMenuDialog = true else viewModel.openReportScreen()
                     },
                     onOpenGames = { showGamesMenuDialog = true },
-                    onOpenAppearance = { showAppearanceStudioDialog = true },
                     onOpenSettings = { showEngineDialog = true },
                     showSaveAction = state.canSaveCurrentGame,
                     isSaved = state.isCurrentGameSaved,
-                    onSaveGame = { showSaveGameDialog = true }
+                    onSaveGame = { showSaveGameDialog = true },
+                    statusSubtitle = topBarSubtitle,
+                    statusSubtitleColor = topBarSubtitleAccent,
+                    statusActionLabel = topBarActionLabel,
+                    onStatusAction = onTopBarAction,
+                    reviewProgress = reviewProgress
                 )
 
-                // Slim background review progress indicator with one-tap Pause
-                if (state.isFullReviewRunning) {
-                    val progress = if (state.reviewTotalPlies > 0) {
-                        state.reviewProgressPly.toFloat() / state.reviewTotalPlies.toFloat()
-                    } else 0f
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        LinearProgressIndicator(
-                            progress = progress,
-                            color = ChessDesignTokens.AccentGreen,
-                            trackColor = ChessDesignTokens.SurfaceRecessed,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(ChessDesignTokens.SurfaceRecessed)
-                                .padding(horizontal = 12.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = "Reviewing ${state.reviewProgressPly}/${state.reviewTotalPlies} plies (d${state.analysisSpeed.depth})…",
-                                color = ChessDesignTokens.AccentGreenHighlight,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                style = ChessDesignTokens.TabularStyle
-                            )
-                            Text(
-                                text = "Pause",
-                                color = ChessDesignTokens.TextSecondary,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clickable { viewModel.cancelFullGameReview() }
-                                    .padding(start = 10.dp)
-                            )
-                        }
-                    }
-                }
-
-                // Engine PV Line Demonstration / Variation / Status banner pill
-                val demo = state.engineLineDemo
-                val bannerMsg = state.statusBannerMessage
-                if (demo != null || bannerMsg != null || state.isBranchedVariation) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                if (demo != null) ChessDesignTokens.AccentGold.copy(alpha = 0.14f)
-                                else ChessDesignTokens.SurfaceElevated
-                            )
-                            .border(
-                                0.5.dp,
-                                if (demo != null) ChessDesignTokens.BorderGold else ChessDesignTokens.BorderSubtle
-                            )
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = when {
-                                demo != null -> "${demo.label} (${demo.stepIndex}/${demo.totalSteps}): ${demo.pvSanLine}"
-                                bannerMsg != null -> bannerMsg
-                                else -> "Previewing custom continuation"
-                            },
-                            color = if (demo != null) ChessDesignTokens.AccentGoldHighlight else ChessDesignTokens.TextPrimary,
-                            fontSize = 11.sp,
-                            fontWeight = if (demo != null) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (demo != null) {
-                            Text(
-                                text = "Back to Game",
-                                color = ChessDesignTokens.AccentGreenHighlight,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .clickable { viewModel.stopEngineLineDemo() }
-                                    .padding(start = 10.dp)
-                            )
-                        } else if (state.isBranchedVariation) {
-                            Text(
-                                text = "Back to Game",
-                                color = ChessDesignTokens.AccentGreenHighlight,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .clickable { viewModel.returnToMainlineGame() }
-                                    .padding(start = 10.dp)
-                            )
-                        } else {
-                            Text(
-                                text = "Dismiss",
-                                color = ChessDesignTokens.TextSecondary,
-                                fontSize = 11.sp,
-                                modifier = Modifier
-                                    .clickable { viewModel.dismissBanner() }
-                                    .padding(start = 10.dp)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.weight(0.3f))
-
-                // 2. Expressive GothamChess-Inspired Coach Avatar + Stockfish 19 Reasoning Bubble
+                // 2. Fixed-Height Coach Avatar + Stockfish Reasoning Bubble
                 MoveCoachBanner(
                     currentMoveSan = activeNode?.san,
                     currentPly = state.currentPly,
@@ -274,73 +208,96 @@ fun ChessReviewScreen(
                     } else null
                 )
 
-                // 3. Minimal Framed Eval Bar + 1:1 Chessboard Hero
-                Row(
+                // 3 & 4. Constrained Middle Stage: Eval Bar + 1:1 Chessboard + Match Strip + MultiPV Panel.
+                // Board dimensions depend strictly on viewport and user settings (never per-move state),
+                // preventing vertical board jumping and guaranteeing bottom buttons never clip or vanish.
+                BoxWithConstraints(
                     modifier = Modifier
+                        .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp)
-                        .height(IntrinsicSize.Min),
-                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    EvaluationBar(
-                        scoreCpWhite = state.liveEval?.scoreCpWhite ?: state.lastDisplayedCpWhite,
-                        mateWhite = if (state.liveEval?.lines?.isNotEmpty() == true) {
-                            state.liveEval?.mateWhite
-                        } else {
-                            state.lastDisplayedMateWhite
-                        },
-                        isFlipped = state.isFlipped,
-                        modifier = Modifier.fillMaxHeight()
-                    )
+                    val matchStripHeight = 44.dp
+                    val enginePanelHeight = if (state.showEngineLines) {
+                        engineLinesPanelHeight(state.engineConfig.multiPv)
+                    } else {
+                        0.dp
+                    }
+                    val verticalChromeGap = if (state.showEngineLines) 12.dp else 8.dp
+                    // Horizontal budget: 4dp start + 22dp evalBar + 4dp gap + boardSide + 4dp end
+                    val maxBoardByWidth = (maxWidth - 34.dp).coerceAtLeast(120.dp)
+                    val maxBoardByHeight = (maxHeight - matchStripHeight - enginePanelHeight - verticalChromeGap)
+                        .coerceAtLeast(120.dp)
+                    val boardSide = minOf(maxBoardByWidth, maxBoardByHeight)
 
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        // 3. Minimal Framed Eval Bar + 1:1 Chessboard Hero
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .width(boardSide + 26.dp)
+                                .height(boardSide)
+                        ) {
+                            EvaluationBar(
+                                scoreCpWhite = state.liveEval?.scoreCpWhite ?: state.lastDisplayedCpWhite,
+                                mateWhite = if (state.liveEval?.lines?.isNotEmpty() == true) {
+                                    state.liveEval?.mateWhite
+                                } else {
+                                    state.lastDisplayedMateWhite
+                                },
+                                isFlipped = state.isFlipped,
+                                modifier = Modifier.fillMaxHeight()
+                            )
 
-                    ChessBoardView(
-                        position = demo?.position ?: state.currentPosition,
-                        lastMove = if (demo != null) demo.lastMove else activeNode?.move,
-                        lastMoveClassification = if (demo != null) null else activeEval?.classification,
-                        bestMoveUci = if (demo != null) null else state.liveEval?.bestMoveUci,
-                        secondMoveUci = if (demo != null) null else state.liveEval?.secondLine?.bestMoveUci,
-                        showBestMoveArrow = state.showBestMoveArrow && demo == null,
-                        isFlipped = state.isFlipped,
-                        boardTheme = state.boardTheme,
-                        pieceSet = state.pieceSet,
-                        onMoveAttempt = { from, to -> viewModel.tryUserMove(from, to) },
-                        pendingPromotion = if (demo != null) null else state.pendingPromotion,
-                        onSelectPromotion = { viewModel.confirmPromotion(it) },
-                        onDismissPromotion = { viewModel.cancelPromotion() },
-                        onIllegalMove = { viewModel.playIllegalMoveSound() },
-                        modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(1f)
-                    )
+                            Spacer(modifier = Modifier.width(4.dp))
+
+                            ChessBoardView(
+                                position = demo?.position ?: state.currentPosition,
+                                lastMove = if (demo != null) demo.lastMove else activeNode?.move,
+                                lastMoveClassification = if (demo != null) null else activeEval?.classification,
+                                bestMoveUci = if (demo != null) null else state.liveEval?.bestMoveUci,
+                                secondMoveUci = if (demo != null) null else state.liveEval?.secondLine?.bestMoveUci,
+                                showBestMoveArrow = state.showBestMoveArrow && demo == null,
+                                isFlipped = state.isFlipped,
+                                boardTheme = state.boardTheme,
+                                pieceSet = state.pieceSet,
+                                onMoveAttempt = { from, to -> viewModel.tryUserMove(from, to) },
+                                pendingPromotion = if (demo != null) null else state.pendingPromotion,
+                                onSelectPromotion = { viewModel.confirmPromotion(it) },
+                                onDismissPromotion = { viewModel.cancelPromotion() },
+                                onIllegalMove = { viewModel.playIllegalMoveSound() },
+                                modifier = Modifier.size(boardSide)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        // 4. Fixed-Height Match & Material Summary Strip
+                        MatchInfoStrip(
+                            state = state,
+                            modifier = Modifier.height(matchStripHeight)
+                        )
+
+                        // 4b. Fixed-Height MultiPV Engine Candidate Lines Strip
+                        if (state.showEngineLines) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            EngineLinesPanel(
+                                liveEval = state.liveEval,
+                                position = state.currentPosition,
+                                isInfinite = state.engineConfig.infiniteLiveAnalysis,
+                                maxLines = state.engineConfig.multiPv,
+                                onPlayUciMove = { uci -> viewModel.playUciMove(uci) },
+                                demo = demo,
+                                onStopDemo = { viewModel.stopEngineLineDemo() }
+                            )
+                        }
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
-
-                // 4. Compact Match & Material Summary Strip
-                MatchInfoStrip(state = state)
-
-                // 4b. MultiPV Engine Candidate Lines Strip
-                val liveEvalForPanel = state.liveEval
-                if (state.showEngineLines &&
-                    demo == null &&
-                    liveEvalForPanel != null &&
-                    liveEvalForPanel.lines.isNotEmpty()
-                ) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    EngineLinesPanel(
-                        liveEval = liveEvalForPanel,
-                        position = state.currentPosition,
-                        isInfinite = state.engineConfig.infiniteLiveAnalysis,
-                        maxLines = state.engineConfig.multiPv,
-                        onPlayUciMove = { uci -> viewModel.playUciMove(uci) }
-                    )
-                }
-
-                Spacer(modifier = Modifier.weight(0.7f))
-
-                // 5. Chess.com Horizontal Move Carousel
+                // 5. Pinned Horizontal Move Carousel
                 MoveListStrip(
                     moves = state.moves,
                     currentPly = state.currentPly,
@@ -350,7 +307,7 @@ fun ChessReviewScreen(
                     onStepForward = { viewModel.stepForward() }
                 )
 
-                // 6. Bottom Action Bar (Show, Best, Flip, Report, Next)
+                // 6. Pinned Bottom Action Bar (Show, Best, Flip, Report, Next)
                 val hasShowableLine = demo != null ||
                     state.liveEval?.topLine?.pvUci?.isNotEmpty() == true ||
                     activeEval?.refutationPvUci?.isNotEmpty() == true ||
@@ -374,6 +331,43 @@ fun ChessReviewScreen(
                         }
                     }
                 )
+            }
+
+            // Floating auto-dismissing status toast pill (0dp layout shift)
+            if (bannerMsg != null) {
+                Surface(
+                    color = ChessDesignTokens.SurfaceElevated.copy(alpha = 0.96f),
+                    shape = RoundedCornerShape(10.dp),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 56.dp, start = 16.dp, end = 16.dp)
+                        .border(0.75.dp, ChessDesignTokens.BorderSubtle, RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { viewModel.dismissBanner() }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = bannerMsg,
+                            color = ChessDesignTokens.TextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Text(
+                            text = "✕",
+                            color = ChessDesignTokens.TextMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
         }
     }
@@ -602,10 +596,14 @@ internal fun ChessComTopBar(
     onBack: () -> Unit,
     onOpenGames: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenAppearance: (() -> Unit)? = null,
     showSaveAction: Boolean = false,
     isSaved: Boolean = false,
-    onSaveGame: (() -> Unit)? = null
+    onSaveGame: (() -> Unit)? = null,
+    statusSubtitle: String? = null,
+    statusSubtitleColor: Color = ChessDesignTokens.TextSecondary,
+    statusActionLabel: String? = null,
+    onStatusAction: (() -> Unit)? = null,
+    reviewProgress: Float? = null
 ) {
     Column(
         modifier = Modifier
@@ -648,13 +646,52 @@ internal fun ChessComTopBar(
                 }
             }
 
-            Text(
-                text = title,
-                color = ChessDesignTokens.TextPrimary,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 19.sp,
-                maxLines = 1
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 6.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = ChessDesignTokens.TextPrimary,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = if (statusSubtitle != null) 16.sp else 18.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (statusSubtitle != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = statusSubtitle,
+                            color = statusSubtitleColor,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = ChessDesignTokens.TabularStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (statusActionLabel != null && onStatusAction != null) {
+                            Text(
+                                text = statusActionLabel,
+                                color = ChessDesignTokens.AccentGreenHighlight,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable(onClick = onStatusAction)
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+            }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -718,43 +755,6 @@ internal fun ChessComTopBar(
                     }
                 }
 
-                if (onOpenAppearance != null) {
-                    TactilePressBox(
-                        onClick = onOpenAppearance,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .semantics { contentDescription = "Appearance Studio" }
-                    ) {
-                        // Crisp 2x2 luxury inlaid board & sparkle theme studio icon in burnished gold
-                        Canvas(modifier = Modifier.size(20.dp)) {
-                            val gold = ChessDesignTokens.AccentGold
-                            val pad = size.minDimension * 0.14f
-                            val cell = (size.minDimension - pad * 2f) / 2f
-                            val strokeW = size.minDimension * 0.095f
-                            // Outer diamond-sharp rounded frame
-                            drawRoundRect(
-                                color = gold,
-                                topLeft = Offset(pad, pad),
-                                size = androidx.compose.ui.geometry.Size(cell * 2f, cell * 2f),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.minDimension * 0.12f),
-                                style = Stroke(width = strokeW)
-                            )
-                            // Filled alternating checkerboard tiles
-                            drawRect(
-                                color = gold.copy(alpha = 0.88f),
-                                topLeft = Offset(pad + strokeW * 0.4f, pad + strokeW * 0.4f),
-                                size = androidx.compose.ui.geometry.Size(cell - strokeW * 0.4f, cell - strokeW * 0.4f)
-                            )
-                            drawRect(
-                                color = gold.copy(alpha = 0.88f),
-                                topLeft = Offset(pad + cell, pad + cell),
-                                size = androidx.compose.ui.geometry.Size(cell - strokeW * 0.4f, cell - strokeW * 0.4f)
-                            )
-                        }
-                    }
-                }
-
                 TactilePressBox(
                     onClick = onOpenSettings,
                     shape = CircleShape,
@@ -782,22 +782,42 @@ internal fun ChessComTopBar(
                 }
             }
         }
-        Divider(color = ChessDesignTokens.BorderSubtle.copy(alpha = 0.65f), thickness = 1.dp)
+        // Fixed 2dp edge slot: displays live full-review progress or hairline divider with 0dp layout shift
+        Box(
+            contentAlignment = Alignment.BottomCenter,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+        ) {
+            if (reviewProgress != null) {
+                LinearProgressIndicator(
+                    progress = reviewProgress,
+                    color = ChessDesignTokens.AccentGreen,
+                    trackColor = ChessDesignTokens.SurfaceRecessed,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Divider(color = ChessDesignTokens.BorderSubtle.copy(alpha = 0.65f), thickness = 1.dp)
+            }
+        }
     }
 }
 
 @Composable
-private fun MatchInfoStrip(state: ReviewUiState) {
+private fun MatchInfoStrip(
+    state: ReviewUiState,
+    modifier: Modifier = Modifier
+) {
     val lead = state.capturedMaterial.whiteMaterialLeadPawns
     val whiteTurn = state.currentPosition.sideToMove == PieceColor.WHITE
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .background(ChessDesignTokens.SurfaceRecessed)
             .border(width = 0.5.dp, color = ChessDesignTokens.BorderSubtle)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         // White Player Info Chip + Captured Black Pieces
         Row(
@@ -970,8 +990,9 @@ private fun BottomReviewBar(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .height(58.dp)
             .background(ChessDesignTokens.SurfaceRecessed)
-            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         BottomBarIconTab(
             label = if (showLineActive) "Reset" else "Show",
@@ -1063,9 +1084,9 @@ private fun BottomReviewBar(
         TactileBevelButton(
             onClick = onNextClick,
             isPrimary = true,
-            height = 48.dp,
+            height = 46.dp,
             bevelDepth = 3.dp,
-            contentPadding = PaddingValues(horizontal = 12.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp),
             modifier = Modifier.weight(1.30f)
         ) {
             Text(
@@ -1076,9 +1097,10 @@ private fun BottomReviewBar(
                 },
                 color = ChessDesignTokens.TextWhite,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 16.sp,
+                fontSize = 15.5.sp,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1104,7 +1126,7 @@ private fun BottomBarIconTab(
         pressedScale = 0.94f,
         shape = ChessDesignTokens.ButtonShape,
         modifier = modifier
-            .height(48.dp)
+            .height(46.dp)
             .background(
                 color = if (active) ChessDesignTokens.SurfaceElevated.copy(alpha = 0.75f) else Color.Transparent,
                 shape = ChessDesignTokens.ButtonShape
@@ -1114,17 +1136,18 @@ private fun BottomBarIconTab(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Canvas(modifier = Modifier.size(18.dp)) {
+            Canvas(modifier = Modifier.size(17.dp)) {
                 iconDraw(contentColor)
             }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = label,
                 color = contentColor,
-                fontSize = 10.5.sp,
+                fontSize = 10.sp,
                 fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

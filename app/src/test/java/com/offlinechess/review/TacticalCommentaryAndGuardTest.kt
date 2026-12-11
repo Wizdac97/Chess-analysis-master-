@@ -104,17 +104,24 @@ class TacticalCommentaryAndGuardTest {
     }
 
     @Test
-    fun allEightSoundPacksSynthesizeCleanly() {
+    fun allFourSoundPacksSynthesizeCleanlyAndMigrateLegacyNames() {
+        assertEquals(4, SoundPack.values().size)
+        assertEquals(SoundPack.WOOD, SoundPack.fromName("WOOD"))
+        assertEquals(SoundPack.TOURNAMENT, SoundPack.fromName("TOURNAMENT"))
+        assertEquals(SoundPack.VELVET_FELT, SoundPack.fromName("ZEN"))
+        assertEquals(SoundPack.GRANDMASTER_IVORY, SoundPack.fromName("STONE"))
+        assertEquals(SoundPack.GRANDMASTER_IVORY, SoundPack.fromName("GLASS"))
+        assertEquals(SoundPack.GRANDMASTER_IVORY, SoundPack.fromName("METAL"))
+        assertEquals(SoundPack.GRANDMASTER_IVORY, SoundPack.fromName("MECHANICAL"))
+        assertEquals(SoundPack.DEFAULT, SoundPack.fromName("SILENT"))
+        assertEquals(SoundPack.DEFAULT, SoundPack.fromName(null))
+
         for (pack in SoundPack.values()) {
             for (fx in ChessSoundEffect.values()) {
                 val pcm = ChessSoundSynthesizer.synthesize(pack, fx, 0)
-                if (pack.isSilent) {
-                    assertEquals("Silent pack must produce empty audio", 0, pcm.size)
-                } else {
-                    assertTrue("$pack/$fx must be non-empty", pcm.isNotEmpty())
-                    val peak = pcm.maxOf { abs(it.toInt()) }
-                    assertTrue("$pack/$fx peak out of range: $peak", peak in 1200..32766)
-                }
+                assertTrue("$pack/$fx must be non-empty", pcm.isNotEmpty())
+                val peak = pcm.maxOf { abs(it.toInt()) }
+                assertTrue("$pack/$fx peak out of range: $peak", peak in 1200..32766)
             }
         }
     }

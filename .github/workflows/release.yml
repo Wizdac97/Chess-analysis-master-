@@ -212,11 +212,11 @@ jobs:
           notes = f"""## Brilliant Analyser v{os.environ['VER']} (versionCode {os.environ['VCODE']})
 
           ### Highlights
-          - **Brilliant (`!!`) App Icon**: Updated adaptive and Material You monochrome launcher icons featuring the sculpted gold Staunton Knight paired with the signature teal Brilliant (`!!`) medallion.
-          - **Chess.com & Lichess Game Sync (Free Public API)**: Connect public Chess.com and Lichess usernames (no login or paid plan required) to sync recent played games directly into Saved Games with deduplication, auto-flipped player perspective, cached review preservation, and direct Lichess/Chess.com game link import.
-          - **Play Store Release Pipeline**: R8 code & resource shrinking enabled, ABI-split APKs (`arm64-v8a` recommended for modern Android devices, `armeabi-v7a`, and universal) plus Play Store `.aab`.
-          - **GPLv3 Compliance & Attribution**: Full GNU GPL v3.0 license bundled in repository & APK (`assets/licenses/`), with an in-app **Open-Source Licenses (GPLv3 & Stockfish)** viewer in Settings.
-          - **Engine & Reliability Hardening**: Watchdog read timeouts, forced-kill cleanup, background `onStop` pause, full move-history UCI `position fen ... moves ...` repetition awareness, WDL-backed classification, and MultiPV candidate lines.
+          - **Rock-Steady Board & Pinned Bottom Controls**: Locked the Coach banner, match strip, and MultiPV lines panel to fixed heights and constrained the board stage with `BoxWithConstraints` so the chessboard never jumps between moves and `Show`, `Best`, `Flip`, `Report`, and `Next` never clip or disappear—even with 3 MultiPV lines enabled.
+          - **4 Curated Acoustic Soundscapes**: Streamlined audio profiles to **Walnut Wood**, **Tournament Classic**, and two new physical-modeling soundscapes (**Velvet Felt** and **Grandmaster Ivory**), with safe migration for saved preferences.
+          - **Cleaner Top Bar Navigation**: Moved the Board & Style Studio button strictly inside **Settings**, removing the duplicate icon from the main and report top bars.
+          - **Brilliant (`!!`) Icon & Free Chess.com / Lichess Sync**: Sculpted gold Knight + teal `!!` launcher icon and free public-API sync for Chess.com and Lichess played games.
+          - **Play Store Release Pipeline & GPLv3 Compliance**: R8-minified ABI-split APKs (`arm64-v8a`, `armeabi-v7a`, `universal`) + Play Store `.aab`, bundled official Stockfish 19 binaries, and in-app GPLv3 license viewer.
 
           ### Build & Binary Audit
           - **Signing mode:** `{os.environ['SIGN_MODE']}`

@@ -28,7 +28,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -175,24 +177,30 @@ fun MoveCoachBanner(
     modifier: Modifier = Modifier
 ) {
     val mood = moodForClassification(moveEval?.classification)
+    val bodyScroll = rememberScrollState()
+
+    LaunchedEffect(currentPly, moveEval?.explanation) {
+        bodyScroll.scrollTo(0)
+    }
 
     Row(
         verticalAlignment = Alignment.Bottom,
         modifier = modifier
             .fillMaxWidth()
+            .height(104.dp)
             .padding(horizontal = 10.dp)
     ) {
         ChessCoachAvatar(
             mood = mood,
             reactionKey = "${currentPly}_${moveEval?.classification?.name ?: "NONE"}",
             modifier = Modifier
-                .size(width = 74.dp, height = 84.dp)
+                .size(width = 66.dp, height = 78.dp)
         )
 
         // Small speech pointer triangle connecting avatar to white bubble
         Canvas(
             modifier = Modifier
-                .size(width = 10.dp, height = 18.dp)
+                .size(width = 9.dp, height = 16.dp)
                 .offset(y = (-24).dp)
         ) {
             val pointer = Path().apply {
@@ -210,10 +218,13 @@ fun MoveCoachBanner(
             shadowElevation = 3.dp,
             modifier = Modifier
                 .weight(1f)
-                .padding(bottom = 6.dp)
+                .fillMaxHeight()
+                .padding(top = 4.dp, bottom = 4.dp)
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 13.dp, vertical = 10.dp)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 11.dp, vertical = 7.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -227,14 +238,14 @@ fun MoveCoachBanner(
                         if (moveEval != null) {
                             ClassificationBadgePill(
                                 classification = moveEval.classification,
-                                size = 24.dp
+                                size = 20.dp
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = coachHeadline(moveEval.classification),
                                 color = Color(0xFF23211E),
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 15.sp,
+                                fontSize = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -243,7 +254,7 @@ fun MoveCoachBanner(
                                 text = "Analyzing $currentMoveSan…",
                                 color = Color(0xFF23211E),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
+                                fontSize = 13.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -252,7 +263,9 @@ fun MoveCoachBanner(
                                 text = "Free Analysis Board",
                                 color = Color(0xFF23211E),
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 15.sp
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -260,7 +273,7 @@ fun MoveCoachBanner(
                     val evalText = liveEval?.topLine?.formatScore()
                         ?: moveEval?.formatEvalAfter()
                         ?: "0.00"
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Surface(
                         color = Color(0xFFEAE8E3),
                         shape = ChessDesignTokens.ChipShape
@@ -269,15 +282,15 @@ fun MoveCoachBanner(
                             text = evalText,
                             color = ChessDesignTokens.CoachBubbleText,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             style = ChessDesignTokens.TabularStyle,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 val bodyText = when {
                     moveEval != null -> moveEval.explanation
@@ -285,13 +298,20 @@ fun MoveCoachBanner(
                     currentPly == 0 -> "Play moves on the board with live Stockfish analysis, or tap + above to import a PGN game."
                     else -> "Step forward with Next or tap any move to inspect Stockfish's reasoning."
                 }
-                Text(
-                    text = bodyText,
-                    color = Color(0xFF2D2B28),
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    lineHeight = 18.sp
-                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(bodyScroll)
+                ) {
+                    Text(
+                        text = bodyText,
+                        color = Color(0xFF2D2B28),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 16.sp
+                    )
+                }
 
                 val showBestPill = moveEval != null &&
                     !moveEval.bestMoveSan.isNullOrBlank() &&
@@ -303,7 +323,7 @@ fun MoveCoachBanner(
                     )
                 val liveBest = liveEval?.bestMoveUci?.takeIf { position.uciToMove(it) != null }
                 if (showBestPill || (liveBest != null && moveEval == null && onPlayBestMove != null)) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -331,8 +351,10 @@ fun MoveCoachBanner(
                                         "Best was ${moveEval!!.bestMoveSan}"
                                     },
                                     color = Color(0xFF477220),
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             }
@@ -349,9 +371,10 @@ fun MoveCoachBanner(
                                 Text(
                                     text = "Play Best →",
                                     color = Color(0xFF3F681B),
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -774,20 +797,34 @@ private fun coachHeadline(classification: MoveClassification): String = when (cl
 }
 
 /**
- * Compact collapsible MultiPV candidate lines strip showing top 1–3 Stockfish lines
+ * Fixed height for [EngineLinesPanel] given the configured MultiPV line count (1..3),
+ * keeping the chessboard locked in place across moves and analysis updates.
+ */
+fun engineLinesPanelHeight(maxLines: Int): Dp = when (maxLines.coerceIn(1, 3)) {
+    1 -> 52.dp
+    2 -> 76.dp
+    else -> 100.dp
+}
+
+/**
+ * Compact fixed-height MultiPV candidate lines strip showing top 1–3 Stockfish lines
  * with evaluation pills, depth/infinite indicator, optional WDL bar, and tap-to-play.
+ * Reserves consistent vertical height even while searching or previewing a PV demo
+ * so the chessboard never jumps vertically between moves.
  */
 @Composable
 fun EngineLinesPanel(
-    liveEval: PositionEvaluation,
+    liveEval: PositionEvaluation?,
     position: ChessPosition,
     isInfinite: Boolean,
     maxLines: Int,
     onPlayUciMove: (String) -> Unit,
+    demo: EngineLineDemoState? = null,
+    onStopDemo: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val lines = liveEval.lines.take(maxLines.coerceIn(1, 3))
-    if (lines.isEmpty()) return
+    val clampedMax = maxLines.coerceIn(1, 3)
+    val lines = liveEval?.lines?.take(clampedMax).orEmpty()
     val haptics = rememberChessHaptics()
 
     Surface(
@@ -795,80 +832,171 @@ fun EngineLinesPanel(
         shape = RoundedCornerShape(8.dp),
         modifier = modifier
             .fillMaxWidth()
+            .height(engineLinesPanelHeight(clampedMax))
             .padding(horizontal = 8.dp)
-            .border(0.75.dp, ChessDesignTokens.BorderSubtle, RoundedCornerShape(8.dp))
+            .border(
+                0.75.dp,
+                if (demo != null) ChessDesignTokens.BorderGold else ChessDesignTokens.BorderSubtle,
+                RoundedCornerShape(8.dp)
+            )
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp, vertical = 5.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                val depthTag = if (isInfinite) "∞ d${liveEval.depth}" else "d${liveEval.depth}"
-                Text(
-                    text = "${liveEval.engineName} • $depthTag",
-                    color = ChessDesignTokens.TextSecondary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    style = ChessDesignTokens.TabularStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                val wdl = lines.firstOrNull()?.wdlWhite
-                if (wdl != null) {
-                    CompactWdlBar(wdl = wdl)
-                }
-            }
-
-            lines.forEach { line ->
-                val sanPreview = remember(line.pvUci, position) {
-                    formatPvSanPreview(position, line.pvUci, maxPlies = 6)
-                }
-                val firstMove = line.bestMoveUci
+            if (demo != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(ChessDesignTokens.SurfaceElevated.copy(alpha = 0.65f))
-                        .clickable(enabled = firstMove != null) {
-                            if (firstMove != null) {
-                                haptics.tap()
-                                onPlayUciMove(firstMove)
-                            }
-                        }
-                        .padding(horizontal = 6.dp, vertical = 3.5.dp)
+                        .height(16.dp)
                 ) {
-                    val whiteGood = (line.mateWhite != null && line.mateWhite > 0) ||
-                        (line.mateWhite == null && (line.scoreCpWhite ?: 0) >= 0)
-                    Surface(
-                        color = if (whiteGood) Color(0xFFECEAE4) else Color(0xFF2B2926),
-                        shape = RoundedCornerShape(4.dp)
-                    ) {
-                        Text(
-                            text = line.formatScore(),
-                            color = if (whiteGood) ChessDesignTokens.BgApp else ChessDesignTokens.TextPrimary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            style = ChessDesignTokens.TabularStyle,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                    }
                     Text(
-                        text = sanPreview.ifBlank { line.pvUci.take(5).joinToString(" ") },
-                        color = if (line.multiPvIndex == 1) ChessDesignTokens.TextPrimary else ChessDesignTokens.TextSecondary,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (line.multiPvIndex == 1) FontWeight.SemiBold else FontWeight.Normal,
+                        text = "${demo.label} (${demo.stepIndex}/${demo.totalSteps})",
+                        color = ChessDesignTokens.AccentGoldHighlight,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
                         style = ChessDesignTokens.TabularStyle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    if (onStopDemo != null) {
+                        Text(
+                            text = "Back to Game",
+                            color = ChessDesignTokens.AccentGreenHighlight,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable {
+                                    haptics.tap()
+                                    onStopDemo()
+                                }
+                                .padding(start = 8.dp)
+                        )
+                    }
+                }
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(ChessDesignTokens.AccentGold.copy(alpha = 0.12f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = demo.pvSanLine.ifBlank { "Stepping through recommended line…" },
+                        color = ChessDesignTokens.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = ChessDesignTokens.TabularStyle,
+                        maxLines = if (clampedMax >= 2) 2 else 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(16.dp)
+                ) {
+                    val headerText = if (liveEval != null && lines.isNotEmpty()) {
+                        val depthTag = if (isInfinite) "∞ d${liveEval.depth}" else "d${liveEval.depth}"
+                        "${liveEval.engineName} • $depthTag"
+                    } else {
+                        "Stockfish • Analyzing…"
+                    }
+                    Text(
+                        text = headerText,
+                        color = ChessDesignTokens.TextSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = ChessDesignTokens.TabularStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val wdl = lines.firstOrNull()?.wdlWhite
+                    if (wdl != null) {
+                        CompactWdlBar(wdl = wdl)
+                    }
+                }
+
+                for (slot in 0 until clampedMax) {
+                    val line = lines.getOrNull(slot)
+                    if (line != null) {
+                        val sanPreview = remember(line.pvUci, position) {
+                            formatPvSanPreview(position, line.pvUci, maxPlies = 6)
+                        }
+                        val firstMove = line.bestMoveUci
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(22.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(ChessDesignTokens.SurfaceElevated.copy(alpha = 0.65f))
+                                .clickable(enabled = firstMove != null) {
+                                    if (firstMove != null) {
+                                        haptics.tap()
+                                        onPlayUciMove(firstMove)
+                                    }
+                                }
+                                .padding(horizontal = 6.dp)
+                        ) {
+                            val whiteGood = (line.mateWhite != null && line.mateWhite > 0) ||
+                                (line.mateWhite == null && (line.scoreCpWhite ?: 0) >= 0)
+                            Surface(
+                                color = if (whiteGood) Color(0xFFECEAE4) else Color(0xFF2B2926),
+                                shape = RoundedCornerShape(4.dp)
+                            ) {
+                                Text(
+                                    text = line.formatScore(),
+                                    color = if (whiteGood) ChessDesignTokens.BgApp else ChessDesignTokens.TextPrimary,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    style = ChessDesignTokens.TabularStyle,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                            Text(
+                                text = sanPreview.ifBlank { line.pvUci.take(5).joinToString(" ") },
+                                color = if (line.multiPvIndex == 1) ChessDesignTokens.TextPrimary else ChessDesignTokens.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = if (line.multiPvIndex == 1) FontWeight.SemiBold else FontWeight.Normal,
+                                style = ChessDesignTokens.TabularStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(22.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(ChessDesignTokens.SurfaceElevated.copy(alpha = 0.28f))
+                                .padding(horizontal = 6.dp)
+                        ) {
+                            Text(
+                                text = if (slot == 0 && lines.isEmpty()) "Calculating best continuation…" else "—",
+                                color = ChessDesignTokens.TextMuted.copy(alpha = 0.7f),
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
