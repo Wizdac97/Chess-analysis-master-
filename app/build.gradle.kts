@@ -381,7 +381,7 @@ android {
     defaultConfig {
         applicationId = "com.offlinechess.review"
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 36
         versionCode = resolvedVersionCode
         versionName = resolvedVersionName
 
@@ -398,6 +398,9 @@ android {
                 storePassword = keystorePassword
                 keyAlias = keyAliasValue
                 keyPassword = keyPasswordValue
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }

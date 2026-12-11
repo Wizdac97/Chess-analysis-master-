@@ -33,11 +33,22 @@ An offline Android chess game review, live MultiPV analysis, and screenshot boar
    ./gradlew testDebugUnitTest
    ./gradlew assembleDebug
    ```
-4. For Play Store release builds (with R8 minification & strict Stockfish verification):
+4. For Play Store release builds (with R8 shrinking, v2+v3 signing, & strict Stockfish verification):
    ```bash
-   ./gradlew bundleRelease -PSTRICT_STOCKFISH=true -PVERSION_CODE=10 -PVERSION_NAME=1.1.0
+   ./gradlew bundleRelease -PSTRICT_STOCKFISH=true -PVERSION_CODE=10103 -PVERSION_NAME=1.1.3
    ```
    Optional signing environment variables for release artifacts: `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+
+## Installing from GitHub Releases & Play Protect Verification
+
+- **Recommended APK:** Download `brilliant-analyser-vX.Y.Z-arm64-v8a.apk` for modern 64-bit Android devices (`armeabi-v7a` for 32-bit devices, or `universal` for all ABIs) and verify the file hash against `SHA256SUMS.txt`.
+- **Official Release Signing Certificate (SHA-256):**
+  `64:B0:10:AE:68:F5:20:68:4F:99:2F:31:C3:0A:53:D3:06:62:86:84:4C:32:57:D5:41:D8:84:5D:21:99:3E:14`
+- **Google Play Protect ("unrecognized developer") on first sideload:**
+  When sideloading an open-source APK outside Google Play for the first time with a new signing certificate, Play Protect may display *"Play Protect hasn't seen an app from this developer before"*. Verify the SHA-256 checksum on the GitHub Release page, then tap **More details → Install anyway**. Because releases are signed with a persistent release keystore (APK Signature Scheme v2 + v3), subsequent updates install directly in-place without uninstalling or losing saved games.
+- **Zero-prompt install options:**
+  - **ADB (development/personal devices):** `adb install -r brilliant-analyser-vX.Y.Z-arm64-v8a.apk`
+  - **Google Developer Registration:** Register the package name and signing key via Google's **Android Developer Console** (free Limited Distribution for up to 50 authorized devices, or Full Distribution) or distribute via **Google Play Console** (Internal Testing / Production).
 
 ## License & Stockfish Attribution (GPLv3)
 

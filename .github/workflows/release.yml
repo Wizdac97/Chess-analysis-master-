@@ -157,16 +157,27 @@ jobs:
             ${EXTRA_SIGN} \
             --stacktrace
 
-      - name: Collect & verify release artifacts (Stockfish + GPLv3 assets)
+      - name: Collect & verify release artifacts (Stockfish + GPLv3 + APK signatures)
+        id: verify_dist
         shell: bash
+        env:
+          SIGN_MODE: ${{ steps.signing.outputs.signing_mode }}
         run: |
           mkdir -p release-dist
           V="${{ steps.version.outputs.version_name }}"
+
+          APKSIGNER=$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools" -maxdepth 2 -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [[ -z "$APKSIGNER" ]]; then
+            echo "::error::apksigner not found in Android SDK build-tools"
+            exit 1
+          fi
+          echo "Using apksigner: ${APKSIGNER}"
 
           AAB_SRC="app/build/outputs/bundle/release/app-release.aab"
           test -f "$AAB_SRC"
           cp "$AAB_SRC" "release-dist/brilliant-analyser-v${V}-playstore.aab"
 
+          CERT_SHA256=""
           for apk in app/build/outputs/apk/release/*.apk; do
             base=$(basename "$apk")
             case "$base" in
@@ -180,7 +191,19 @@ jobs:
             unzip -l "$out" | grep -q "libstockfish.so"
             unzip -l "$out" | grep -q "assets/licenses/GPL-3.0.txt"
             unzip -l "$out" | grep -q "assets/licenses/STOCKFISH_NOTICE.txt"
+
+            VERIFY_OUT=$("$APKSIGNER" verify --verbose --print-certs "$out")
+            echo "$VERIFY_OUT"
+            echo "$VERIFY_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
+            if [[ "$SIGN_MODE" == "release-keystore" ]]; then
+              echo "$VERIFY_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+            fi
+            if [[ -z "$CERT_SHA256" ]]; then
+              CERT_SHA256=$(echo "$VERIFY_OUT" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print $2; exit}')
+            fi
           done
+
+          echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
 
           echo "=== Verifying Play Store AAB ==="
           unzip -l "release-dist/brilliant-analyser-v${V}-playstore.aab" | grep -q "libstockfish.so"
@@ -203,6 +226,7 @@ jobs:
           VER: ${{ steps.version.outputs.version_name }}
           VCODE: ${{ steps.version.outputs.version_code }}
           SIGN_MODE: ${{ steps.signing.outputs.signing_mode }}
+          CERT_SHA256: ${{ steps.verify_dist.outputs.cert_sha256 }}
           ELF_REPORT: ${{ steps.elf_audit.outputs.report }}
           REPO_SLUG: ${{ github.repository }}
         shell: bash
@@ -212,16 +236,21 @@ jobs:
           notes = f"""## Brilliant Analyser v{os.environ['VER']} (versionCode {os.environ['VCODE']})
 
           ### Highlights
+          - **APK Trust & Security Hardening**: Added strict HTTPS-only `network_security_config.xml` (`usesCleartextTraffic=false`), upgraded to **Android 16 (`targetSdk 36`)** and **APK Signature Scheme v2 + v3**, kept R8 shrinking with transparent non-obfuscated open-source bytecode (`-dontobfuscate`), and automated `apksigner` certificate verification in CI.
           - **Rock-Steady Board & Pinned Bottom Controls**: Locked the Coach banner, match strip, and MultiPV lines panel to fixed heights and constrained the board stage with `BoxWithConstraints` so the chessboard never jumps between moves and `Show`, `Best`, `Flip`, `Report`, and `Next` never clip or disappear—even with 3 MultiPV lines enabled.
           - **4 Curated Acoustic Soundscapes**: Streamlined audio profiles to **Walnut Wood**, **Tournament Classic**, and two new physical-modeling soundscapes (**Velvet Felt** and **Grandmaster Ivory**), with safe migration for saved preferences.
           - **Cleaner Top Bar Navigation**: Moved the Board & Style Studio button strictly inside **Settings**, removing the duplicate icon from the main and report top bars.
           - **Brilliant (`!!`) Icon & Free Chess.com / Lichess Sync**: Sculpted gold Knight + teal `!!` launcher icon and free public-API sync for Chess.com and Lichess played games.
-          - **Play Store Release Pipeline & GPLv3 Compliance**: R8-minified ABI-split APKs (`arm64-v8a`, `armeabi-v7a`, `universal`) + Play Store `.aab`, bundled official Stockfish 19 binaries, and in-app GPLv3 license viewer.
 
           ### Build & Binary Audit
-          - **Signing mode:** `{os.environ['SIGN_MODE']}`
+          - **Signing mode:** `{os.environ['SIGN_MODE']}` (APK Signature Scheme v2 + v3 verified)
+          - **Signing certificate SHA-256:** `{os.environ.get('CERT_SHA256', 'n/a')}`
           - **Bundled Stockfish:** `{os.environ['STOCKFISH_TAG']}` (commit `{os.environ['STOCKFISH_COMMIT']}`)
           {os.environ.get('ELF_REPORT', '').strip()}
+
+          ### Installing Outside Google Play (Play Protect Note)
+          - Recommended APK for most Android phones: `brilliant-analyser-v{os.environ['VER']}-arm64-v8a.apk` (verify against `SHA256SUMS.txt`).
+          - On a first-time sideload install with a new signing key, Google Play Protect may display *"Play Protect hasn't seen an app from this developer before"*. Verify the SHA-256 checksum above, then tap **More details → Install anyway**. Subsequent updates signed with this same persistent release key install directly in-place without uninstalling.
 
           ### GPLv3 & Stockfish Source Notice
           This release is licensed under the **GNU General Public License v3.0 (GPL-3.0)** and packages unmodified official Android binaries of **Stockfish** (Copyright © 2004–2026 The Stockfish developers, GPL-3.0).

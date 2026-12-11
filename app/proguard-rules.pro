@@ -17,3 +17,8 @@
 # Preserve useful stack trace line numbers for crash diagnostics
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# Keep R8 dead-code shrinking & optimization, but avoid identifier obfuscation
+# so automated security scanners (e.g., Play Protect) see transparent open-source bytecode
+# and crash stack traces remain readable.
+-dontobfuscate
