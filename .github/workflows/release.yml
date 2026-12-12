@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Release version name (e.g. 1.1.4)"
+        description: "Release version name (e.g. 1.1.5)"
         required: true
-        default: "1.1.4"
+        default: "1.1.5"
       version_code:
         description: "Play Store integer versionCode (must strictly increase)"
         required: true
-        default: "10104"
+        default: "10105"
 
 permissions:
   contents: write
@@ -236,11 +236,9 @@ jobs:
           notes = f"""## Brilliant Analyser v{os.environ['VER']} (versionCode {os.environ['VCODE']})
 
           ### Highlights
-          - **Stockfish Engine & Concurrency Hardening**: Eliminated stop-before-go search stalls, ensured illegal `bestmove` output cleanly resets the engine with a single restart, synchronized shutdown teardown, and sequenced `ucinewgame` resets before starting new reviews or live searches.
-          - **Accurate Move Classification & Coach Explanations**: Prevented cancelled/partial evaluations from misclassifying forced-mate positions, preserved existing classifications during live refinement and repeated positions, fixed Black's opening pawn bishop-diagonal color descriptions, and prevented Play-vs-Stockfish stalls on empty stream completions.
-          - **Resilient Saved Games & Online Sync**: Added automatic `.bak` backup recovery and `.corrupt` quarantine for saved games, sanitized non-finite floating-point accuracy values before JSON serialization, enforced strict HTTPS host and redirect validation for Chess.com and Lichess sync, and fixed Chess.com PGN `EndTime` timestamp parsing with timezone suffixes.
-          - **PGN Parser, Board Scanner & Audio Reliability**: Fixed tokenization of glued NAGs/tags, bracketed share wrappers, and stray braces; guarded nullable bitmap conversions and added EXIF transpose/transverse support; added explicit adjacent-kings FEN validation; and synchronized SoundPool loading callbacks to prevent dropped audio previews.
-          - **Compose UI & Accessibility Polish**: Updated interactive crop, board-editor, and evaluation-graph gestures to avoid stale layout/callback captures, added vertical scrolling to compact dialogs, fixed Game Report viewport sizing, and expanded top-bar action targets to 48dp.
+          - **Interactive Openings Explorer (King's Indian & Scandinavian Defense)**: Browse key lines of the **King's Indian Defense** (Classical Mar del Plata, Sämisch, Four Pawns Attack, Fianchetto) and **Scandinavian Defense** (Main Line `3...Qa5`, Modern `3...Qd6`, Marshall `2...Nf6`, Portuguese Gambit) with an interactive step-through board, strategic ideas, and one-tap **Analyze Line with Stockfish**.
+          - **Offline Tactical Puzzles**: Solve 8 curated Easy, Medium, and Hard puzzles (Back-Rank Mate, Smothered Mate, Queen & Bishop Battery, Royal Knight Fork, Anastasia's Mate, Back-Rank Deflection, Morphy's Opera Mate, and Boden's Mate) directly on the interactive board with visual arrow hints, automatic opponent replies, explanations, and Stockfish analysis.
+          - **CI & Release Pipeline Maintenance**: Upgraded GitHub Actions workflows to Node 24-native action releases (`checkout@v7`, `setup-java@v6`, `setup-gradle@v6`, `upload-artifact@v7`).
 
           ### Build & Binary Audit
           - **Signing mode:** `{os.environ['SIGN_MODE']}` (APK Signature Scheme v2 + v3 verified)

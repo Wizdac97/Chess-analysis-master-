@@ -113,16 +113,29 @@ fun ChessReviewScreen(
     } else if (activeTrainingFeature == TrainingFeature.OPENINGS) {
         BackHandler { activeTrainingFeature = null }
         OpeningsScreen(
+            boardTheme = state.boardTheme,
+            pieceSet = state.pieceSet,
             onBack = { activeTrainingFeature = null },
             onOpenGames = { showGamesMenuDialog = true },
-            onOpenSettings = { showEngineDialog = true }
+            onOpenSettings = { showEngineDialog = true },
+            onOpenInStockfish = { pgn, flipped ->
+                activeTrainingFeature = null
+                viewModel.loadTrainingPgn(pgn = pgn, flipped = flipped, jumpToEnd = true)
+            }
         )
     } else if (activeTrainingFeature == TrainingFeature.PUZZLES) {
         BackHandler { activeTrainingFeature = null }
         PuzzlesScreen(
+            boardTheme = state.boardTheme,
+            pieceSet = state.pieceSet,
             onBack = { activeTrainingFeature = null },
             onOpenGames = { showGamesMenuDialog = true },
-            onOpenSettings = { showEngineDialog = true }
+            onOpenSettings = { showEngineDialog = true },
+            onOpenInStockfish = { pgn, flipped ->
+                activeTrainingFeature = null
+                viewModel.loadTrainingPgn(pgn = pgn, flipped = flipped, jumpToEnd = false)
+            },
+            onPlayIllegalSound = { viewModel.playIllegalMoveSound() }
         )
     } else if (state.showReportScreen) {
         BackHandler { viewModel.closeReportScreen() }

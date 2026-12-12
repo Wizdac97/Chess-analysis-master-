@@ -439,15 +439,16 @@ fun GamesMenuDialog(
                                 fontSize = 12.5.sp
                             )
                             Surface(
-                                color = ChessDesignTokens.AccentGold.copy(alpha = 0.18f),
+                                color = ChessDesignTokens.AccentGreen.copy(alpha = 0.22f),
                                 shape = RoundedCornerShape(8.dp)
                             ) {
                                 Text(
-                                    text = "Soon",
-                                    color = ChessDesignTokens.AccentGoldHighlight,
+                                    text = "2",
+                                    color = ChessDesignTokens.AccentGreenHighlight,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 9.5.sp,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                    fontSize = 10.sp,
+                                    style = ChessDesignTokens.TabularStyle,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
                                 )
                             }
                         }
@@ -474,15 +475,16 @@ fun GamesMenuDialog(
                                 fontSize = 12.5.sp
                             )
                             Surface(
-                                color = ChessDesignTokens.AccentGold.copy(alpha = 0.18f),
+                                color = ChessDesignTokens.AccentGreen.copy(alpha = 0.22f),
                                 shape = RoundedCornerShape(8.dp)
                             ) {
                                 Text(
-                                    text = "Soon",
-                                    color = ChessDesignTokens.AccentGoldHighlight,
+                                    text = "8",
+                                    color = ChessDesignTokens.AccentGreenHighlight,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 9.5.sp,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                    fontSize = 10.sp,
+                                    style = ChessDesignTokens.TabularStyle,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
                                 )
                             }
                         }

@@ -756,6 +756,22 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun loadTrainingPgn(pgn: String, flipped: Boolean = false, jumpToEnd: Boolean = false) {
+        viewModelScope.launch {
+            val parsed = withContext(Dispatchers.Default) { PgnParser.parseFirst(pgn) } ?: return@launch
+            loadParsedGame(
+                game = parsed,
+                autoStartReview = false,
+                source = SavedGameSource.ANALYSIS,
+                savedGameId = null,
+                overrideFlipped = flipped
+            )
+            if (jumpToEnd && parsed.mainline.isNotEmpty()) {
+                jumpToPly(parsed.mainline.size)
+            }
+        }
+    }
+
     fun loadParsedGame(
         game: ParsedPgnGame,
         autoStartReview: Boolean = true,
