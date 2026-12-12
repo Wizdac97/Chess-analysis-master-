@@ -80,6 +80,7 @@ fun ChessReviewScreen(
     var showEngineDialog by remember { mutableStateOf(false) }
     var showAppearanceStudioDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
+    var activeTrainingFeature by remember { mutableStateOf<TrainingFeature?>(null) }
 
     val scanSession = state.boardScanSession
     if (scanSession != null) {
@@ -108,6 +109,20 @@ fun ChessReviewScreen(
                     customTitle = customTitle
                 )
             }
+        )
+    } else if (activeTrainingFeature == TrainingFeature.OPENINGS) {
+        BackHandler { activeTrainingFeature = null }
+        OpeningsScreen(
+            onBack = { activeTrainingFeature = null },
+            onOpenGames = { showGamesMenuDialog = true },
+            onOpenSettings = { showEngineDialog = true }
+        )
+    } else if (activeTrainingFeature == TrainingFeature.PUZZLES) {
+        BackHandler { activeTrainingFeature = null }
+        PuzzlesScreen(
+            onBack = { activeTrainingFeature = null },
+            onOpenGames = { showGamesMenuDialog = true },
+            onOpenSettings = { showEngineDialog = true }
         )
     } else if (state.showReportScreen) {
         BackHandler { viewModel.closeReportScreen() }
@@ -409,17 +424,41 @@ fun ChessReviewScreen(
         GamesMenuDialog(
             onDismiss = { showGamesMenuDialog = false },
             onOpenOnlineGames = {
+                activeTrainingFeature = null
                 viewModel.clearOnlineSyncMessages()
                 showOnlineAccountsDialog = true
             },
-            onOpenImport = { showImportDialog = true },
-            onOpenImageScan = onPickBoardImage,
-            onOpenSavedGames = { showSavedGamesDialog = true },
+            onOpenImport = {
+                activeTrainingFeature = null
+                showImportDialog = true
+            },
+            onOpenImageScan = {
+                activeTrainingFeature = null
+                onPickBoardImage()
+            },
+            onOpenSavedGames = {
+                activeTrainingFeature = null
+                showSavedGamesDialog = true
+            },
             onSaveCurrentGame = { showSaveGameDialog = true },
-            onOpenSamples = { showSamplesDialog = true },
-            onNewBoard = { viewModel.startNewFreeBoard() },
-            onJumpToStart = { viewModel.jumpToStart() },
-            onJumpToEnd = { viewModel.jumpToEnd() },
+            onOpenSamples = {
+                activeTrainingFeature = null
+                showSamplesDialog = true
+            },
+            onOpenOpenings = { activeTrainingFeature = TrainingFeature.OPENINGS },
+            onOpenPuzzles = { activeTrainingFeature = TrainingFeature.PUZZLES },
+            onNewBoard = {
+                activeTrainingFeature = null
+                viewModel.startNewFreeBoard()
+            },
+            onJumpToStart = {
+                activeTrainingFeature = null
+                viewModel.jumpToStart()
+            },
+            onJumpToEnd = {
+                activeTrainingFeature = null
+                viewModel.jumpToEnd()
+            },
             onCopyFen = {
                 val ok = onCopyToClipboard("FEN", viewModel.exportCurrentFen())
                 viewModel.notifyBanner(if (ok) "Copied FEN to clipboard." else "Could not copy FEN.")
@@ -431,7 +470,10 @@ fun ChessReviewScreen(
             onSharePgn = {
                 onShareText("Chess PGN", viewModel.exportCurrentPgn())
             },
-            onToggleAutoPlay = { viewModel.toggleAutoPlay() },
+            onToggleAutoPlay = {
+                activeTrainingFeature = null
+                viewModel.toggleAutoPlay()
+            },
             isAutoPlaying = state.isAutoPlaying,
             hasMoves = state.moves.isNotEmpty(),
             savedGamesCount = state.savedGames.size,

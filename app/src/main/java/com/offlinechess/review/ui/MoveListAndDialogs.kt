@@ -250,6 +250,8 @@ fun GamesMenuDialog(
     onOpenSavedGames: () -> Unit,
     onSaveCurrentGame: () -> Unit,
     onOpenSamples: () -> Unit,
+    onOpenOpenings: () -> Unit,
+    onOpenPuzzles: () -> Unit,
     onNewBoard: () -> Unit,
     onJumpToStart: () -> Unit,
     onJumpToEnd: () -> Unit,
@@ -410,6 +412,81 @@ fun GamesMenuDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Browse Sample Classic Games", color = ChessDesignTokens.SecondaryButtonText, fontWeight = FontWeight.SemiBold)
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    TactileBevelButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenOpenings()
+                        },
+                        isPrimary = false,
+                        height = 42.dp,
+                        bevelDepth = 2.dp,
+                        borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderGold),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Openings",
+                                color = ChessDesignTokens.TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.5.sp
+                            )
+                            Surface(
+                                color = ChessDesignTokens.AccentGold.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "Soon",
+                                    color = ChessDesignTokens.AccentGoldHighlight,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 9.5.sp,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                )
+                            }
+                        }
+                    }
+                    TactileBevelButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenPuzzles()
+                        },
+                        isPrimary = false,
+                        height = 42.dp,
+                        bevelDepth = 2.dp,
+                        borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderGold),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Puzzles",
+                                color = ChessDesignTokens.TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.5.sp
+                            )
+                            Surface(
+                                color = ChessDesignTokens.AccentGold.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "Soon",
+                                    color = ChessDesignTokens.AccentGoldHighlight,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 9.5.sp,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                )
+                            }
+                        }
+                    }
                 }
                 TactileBevelButton(
                     onClick = {
