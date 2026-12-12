@@ -11,6 +11,7 @@ import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -184,6 +185,46 @@ class SavedGamesTest {
             )
             repo.saveOrUpdate(fresh)
             assertEquals(1, SavedGamesRepository(file).loadAll().size)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun repositorySanitizesNonFiniteAccuraciesAndRecoversFromBackupOnCorruption() {
+        val tempDir = Files.createTempDirectory("saved_games_backup").toFile()
+        try {
+            val file = File(tempDir, "saved_games_v1.json")
+            val repo = SavedGamesRepository(file)
+            val entry = SavedGameEntry(
+                id = repo.newId(),
+                title = "Sanitized Game",
+                subtitle = "PGN • 1-0 • 2 plies",
+                source = SavedGameSource.PGN_IMPORT,
+                savedAtEpochMs = 20_000L,
+                pgn = "1. e4 e5 1-0",
+                initialFen = ChessPosition.INITIAL_FEN,
+                plyCount = 2,
+                whiteAccuracy = Double.NaN,
+                blackAccuracy = Double.POSITIVE_INFINITY
+            )
+            repo.saveOrUpdate(entry)
+
+            val rawJson = file.readText(Charsets.UTF_8)
+            assertFalse("JSON must never contain NaN", rawJson.contains("NaN"))
+            assertFalse("JSON must never contain Infinity", rawJson.contains("Infinity"))
+
+            val reloaded = SavedGamesRepository(file).loadAll()
+            assertEquals(1, reloaded.size)
+            assertNull(reloaded[0].whiteAccuracy)
+            assertNull(reloaded[0].blackAccuracy)
+
+            // Corrupt primary file while .bak backup exists; repository must recover automatically
+            file.writeText("{corrupted primary!!!", Charsets.UTF_8)
+            val recovered = SavedGamesRepository(file).loadAll()
+            assertEquals(1, recovered.size)
+            assertEquals("Sanitized Game", recovered[0].title)
+            assertTrue("Expected corrupt primary to be quarantined", File(tempDir, "saved_games_v1.json.corrupt").exists())
         } finally {
             tempDir.deleteRecursively()
         }

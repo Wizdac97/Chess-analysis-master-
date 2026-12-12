@@ -173,6 +173,8 @@ object MoveClassifier {
             (positionBefore.pieceAt(move.to)!!.type.materialValue >=
                 (positionBefore.pieceAt(move.from)?.type?.materialValue ?: 0) - 30)
 
+        val hasAfterEval = isCheckmateAfter || isDrawAfter || (evalAfter != null && evalAfter.lines.isNotEmpty())
+
         val classification = when {
             isMateSacrifice || isSoundSacrifice -> {
                 MoveClassification.BRILLIANT
@@ -191,17 +193,17 @@ object MoveClassifier {
                 MoveClassification.BEST
             }
             // Missed a forced mate or clear tactical refutation while staying roughly equal
-            ((mateBeforeMover != null && mateBeforeMover in 1..6 && mateAfterMover == null && wpAfter >= 0.48) ||
+            hasAfterEval && ((mateBeforeMover != null && mateBeforeMover in 1..6 && mateAfterMover == null && wpAfter >= 0.48) ||
                 (wpBefore >= 0.80 && wpAfter in 0.45..0.60 && topMoveGap >= 0.15)) -> {
                 MoveClassification.MISS
             }
             // Walking into a forced mate or worsening an existing mate against
-            (mateAfterMover != null && mateAfterMover < 0 &&
+            hasAfterEval && (mateAfterMover != null && mateAfterMover < 0 &&
                 (mateBeforeMover == null || mateBeforeMover > 0 || abs(mateBeforeMover) > abs(mateAfterMover) + 2)) -> {
                 MoveClassification.BLUNDER
             }
             // Missing a forced mate and losing the advantage
-            (mateBeforeMover != null && mateBeforeMover > 0 && mateAfterMover == null && cpAfterMover < 100) -> {
+            hasAfterEval && (mateBeforeMover != null && mateBeforeMover > 0 && mateAfterMover == null && cpAfterMover < 100) -> {
                 if (cpAfterMover < -50) MoveClassification.BLUNDER else MoveClassification.MISTAKE
             }
             epLoss <= 0.020 -> MoveClassification.EXCELLENT

@@ -35,7 +35,7 @@ An offline Android chess game review, live MultiPV analysis, and screenshot boar
    ```
 4. For Play Store release builds (with R8 shrinking, v2+v3 signing, & strict Stockfish verification):
    ```bash
-   ./gradlew bundleRelease -PSTRICT_STOCKFISH=true -PVERSION_CODE=10103 -PVERSION_NAME=1.1.3
+   ./gradlew bundleRelease -PSTRICT_STOCKFISH=true -PVERSION_CODE=10104 -PVERSION_NAME=1.1.4
    ```
    Optional signing environment variables for release artifacts: `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 

@@ -615,14 +615,14 @@ internal fun ChessComTopBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
-                .padding(horizontal = 8.dp)
+                .height(52.dp)
+                .padding(horizontal = 4.dp)
         ) {
             TactilePressBox(
                 onClick = onBack,
                 shape = CircleShape,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .semantics { contentDescription = "Back" }
             ) {
                 Canvas(modifier = Modifier.size(20.dp)) {
@@ -702,7 +702,7 @@ internal fun ChessComTopBar(
                         onClick = onSaveGame,
                         shape = CircleShape,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .semantics { contentDescription = if (isSaved) "Update Saved Game" else "Save Game" }
                     ) {
                         Canvas(modifier = Modifier.size(20.dp)) {
@@ -733,7 +733,7 @@ internal fun ChessComTopBar(
                     onClick = onOpenGames,
                     shape = CircleShape,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .semantics { contentDescription = "Games and Import" }
                 ) {
                     Canvas(modifier = Modifier.size(20.dp)) {
@@ -759,7 +759,7 @@ internal fun ChessComTopBar(
                     onClick = onOpenSettings,
                     shape = CircleShape,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .semantics { contentDescription = "Engine Settings" }
                 ) {
                     Canvas(modifier = Modifier.size(20.dp)) {

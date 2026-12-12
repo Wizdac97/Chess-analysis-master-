@@ -125,4 +125,39 @@ class TacticalCommentaryAndGuardTest {
             }
         }
     }
+
+    @Test
+    fun blackOpeningPawnMovesReportAccurateBishopDiagonalColor() {
+        val afterE4 = ChessPosition.initial().let { it.applyMove(it.sanToMove("e4")!!) }
+
+        // Black plays 1...d5 -> frees c8 bishop (light-squared!)
+        val d5 = afterE4.sanToMove("d5")!!
+        val d5Motif = TacticalPatternAnalyzer.detectPositionalMotif(
+            posBefore = afterE4,
+            posAfter = afterE4.applyMove(d5),
+            move = d5,
+            cpMoverBefore = 0,
+            isBadMove = false
+        ) as? TacticalPatternAnalyzer.PositionalMotif.OpeningDevelopment
+        assertNotNull("Expected OpeningDevelopment motif for 1...d5", d5Motif)
+        assertTrue(
+            "Expected d5 to free light-squared bishop, got: ${d5Motif?.freesBishop}",
+            d5Motif!!.freesBishop?.contains("light-squared") == true
+        )
+
+        // Black plays 1...e5 -> frees f8 bishop (dark-squared!)
+        val e5 = afterE4.sanToMove("e5")!!
+        val e5Motif = TacticalPatternAnalyzer.detectPositionalMotif(
+            posBefore = afterE4,
+            posAfter = afterE4.applyMove(e5),
+            move = e5,
+            cpMoverBefore = 0,
+            isBadMove = false
+        ) as? TacticalPatternAnalyzer.PositionalMotif.OpeningDevelopment
+        assertNotNull("Expected OpeningDevelopment motif for 1...e5", e5Motif)
+        assertTrue(
+            "Expected e5 to free dark-squared bishop, got: ${e5Motif?.freesBishop}",
+            e5Motif!!.freesBishop?.contains("dark-squared") == true
+        )
+    }
 }

@@ -71,4 +71,32 @@ class PgnParserTest {
             assertTrue("Unexpected warnings in ${sample.title}: ${parsed.warnings}", parsed.warnings.isEmpty())
         }
     }
+
+    @Test
+    fun parsesGluedNagsGluedTagsStrayBracesAndBracketedSharePrefix() {
+        val raw = """
+            [Shared via Mobile] Check out my games:
+            [Event "Game One"]
+            [Result "1-0"]
+
+            1. e4$1 e5$2 } 2. Nf3 1-0[Event "Game Two"]
+            [Result "*"]
+            1. d4$3 d5 *
+        """.trimIndent()
+
+        val games = PgnParser.parseAll(raw)
+        assertEquals(2, games.size)
+
+        val g1 = games[0]
+        assertEquals("Game One", g1.event)
+        assertEquals("1-0", g1.result)
+        assertEquals(listOf("e4", "e5", "Nf3"), g1.mainline.map { it.san })
+        assertTrue(g1.mainline[0].nags.contains(1))
+        assertTrue(g1.mainline[1].nags.contains(2))
+
+        val g2 = games[1]
+        assertEquals("Game Two", g2.event)
+        assertEquals(listOf("d4", "d5"), g2.mainline.map { it.san })
+        assertTrue(g2.mainline[0].nags.contains(3))
+    }
 }

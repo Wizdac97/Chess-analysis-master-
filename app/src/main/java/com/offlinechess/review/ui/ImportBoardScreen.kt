@@ -255,20 +255,23 @@ private fun CropBoardStep(
                 var activeMode by remember { mutableStateOf(CropDragMode.NONE) }
                 var startCrop by remember { mutableStateOf(session.cropRegion) }
                 var dragAccum by remember { mutableStateOf(Offset.Zero) }
+                val latestScaleToDisp by rememberUpdatedState(scaleToDisp)
+                val latestOnUpdateCrop by rememberUpdatedState(onUpdateCrop)
 
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(session.pixelImage) {
+                        .pointerInput(session.pixelImage, scaleToDisp) {
                             detectDragGestures(
                                 onDragStart = { startOffset ->
                                     val c = currentCrop
+                                    val scale = latestScaleToDisp.coerceAtLeast(1e-4f)
                                     startCrop = c
                                     dragAccum = Offset.Zero
-                                    val l = c.leftPx * scaleToDisp
-                                    val t = c.topPx * scaleToDisp
-                                    val r = (c.leftPx + c.sidePx) * scaleToDisp
-                                    val b = (c.topPx + c.sidePx) * scaleToDisp
+                                    val l = c.leftPx * scale
+                                    val t = c.topPx * scale
+                                    val r = (c.leftPx + c.sidePx) * scale
+                                    val b = (c.topPx + c.sidePx) * scale
 
                                     activeMode = when {
                                         hypotDist(startOffset, Offset(l, t)) <= handleHitRadiusPx -> CropDragMode.TOP_LEFT
@@ -283,8 +286,9 @@ private fun CropBoardStep(
                                     if (activeMode == CropDragMode.NONE) return@detectDragGestures
                                     change.consume()
                                     dragAccum += dragAmount
-                                    val dxImg = (dragAccum.x / scaleToDisp).roundToInt()
-                                    val dyImg = (dragAccum.y / scaleToDisp).roundToInt()
+                                    val scale = latestScaleToDisp.coerceAtLeast(1e-4f)
+                                    val dxImg = (dragAccum.x / scale).roundToInt()
+                                    val dyImg = (dragAccum.y / scale).roundToInt()
                                     val sc = startCrop
                                     val maxDimImg = min(session.pixelImage.width, session.pixelImage.height)
 
@@ -333,7 +337,7 @@ private fun CropBoardStep(
 
                                         CropDragMode.NONE -> sc
                                     }
-                                    onUpdateCrop(nextCrop)
+                                    latestOnUpdateCrop(nextCrop)
                                 },
                                 onDragEnd = { activeMode = CropDragMode.NONE },
                                 onDragCancel = { activeMode = CropDragMode.NONE }
@@ -787,6 +791,8 @@ private fun EditableVerifyBoard(
         }
     }
 
+    val latestOnSquareTapped by rememberUpdatedState(onSquareTapped)
+
     Box(
         modifier = modifier
             .clip(ChessDesignTokens.BoardContainerShape)
@@ -801,7 +807,7 @@ private fun EditableVerifyBoard(
                         if (sqSize <= 0f) return@detectTapGestures
                         val col = (offset.x / sqSize).toInt().coerceIn(0, 7)
                         val row = (offset.y / sqSize).toInt().coerceIn(0, 7)
-                        onSquareTapped(row, col)
+                        latestOnSquareTapped(row, col)
                     }
                 }
         ) {

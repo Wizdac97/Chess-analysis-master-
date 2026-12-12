@@ -208,6 +208,15 @@ class BoardVisionTest {
         assertFalse(resPawn.isValid)
         assertTrue(resPawn.errors.any { it.contains("1st or 8th rank") })
 
+        // Adjacent kings
+        val adjacentKings = arrayOfNulls<Piece>(64).apply {
+            this[Square.fromAlgebraic("e4")!!] = Piece(PieceColor.WHITE, PieceType.KING)
+            this[Square.fromAlgebraic("d5")!!] = Piece(PieceColor.BLACK, PieceType.KING)
+        }
+        val resAdjacent = FenPositionValidator.validate(adjacentKings, PieceColor.WHITE, CastlingRights.NONE)
+        assertFalse(resAdjacent.isValid)
+        assertTrue(resAdjacent.errors.any { it.contains("adjacent", ignoreCase = true) })
+
         // Opponent already in check (Black King on e8 checked by White Rook on e2 while White is to move)
         val oppInCheck = arrayOfNulls<Piece>(64).apply {
             this[Square.E1] = Piece(PieceColor.WHITE, PieceType.KING)

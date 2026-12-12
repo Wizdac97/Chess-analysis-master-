@@ -52,13 +52,17 @@ class StockfishEngine internal constructor(
 
     private class SearchHandle(
         val id: Long,
+        val goSent: AtomicBoolean = AtomicBoolean(false),
+        val stopRequested: AtomicBoolean = AtomicBoolean(false),
         val stopSent: AtomicBoolean = AtomicBoolean(false),
         val completed: AtomicBoolean = AtomicBoolean(false)
     )
 
     private val mutex = Mutex()
     private val writeLock = Any()
+    private val lifecycleLock = Any()
     private val executorLock = Any()
+    private val isShutDown = AtomicBoolean(false)
     private var stopExecutor: ExecutorService = newDaemonExecutor("sf-stop")
     private var readExecutor: ExecutorService = newDaemonExecutor("sf-read")
     private val searchSequence = AtomicLong(0L)
@@ -74,6 +78,8 @@ class StockfishEngine internal constructor(
 
     @Volatile
     private var writer: BufferedWriter? = null
+
+    @Volatile
     private var reader: BufferedReader? = null
     private var pendingReadFuture: Future<String?>? = null
     private var engineName: String = "Stockfish"
@@ -82,6 +88,7 @@ class StockfishEngine internal constructor(
     private var configuredMultiPv: Int = -1
     private var configuredLimitStrength: Boolean? = null
     private var configuredUciElo: Int = -1
+    @Volatile
     private var isInitialized = false
 
     fun locateBinary(): File? = binaryLocator()
@@ -159,9 +166,11 @@ class StockfishEngine internal constructor(
         val safeMultiPv = multiPv.coerceIn(1, minOf(5, legalUcis.size.coerceAtLeast(1)))
         val safeMoveTimeMs = moveTimeMs.coerceIn(0L, 30_000L)
 
+        if (isShutDown.get()) return@flow
         interruptActiveSearchAsync()
 
         mutex.withLock {
+            if (isShutDown.get()) return@withLock
             ensureStartedLocked(binary)
             val outcome = executeSearchLocked(
                 binary = binary,
@@ -213,10 +222,12 @@ class StockfishEngine internal constructor(
         val safeMultiPv = multiPv.coerceIn(1, minOf(5, legalUcis.size.coerceAtLeast(1)))
         val safeMoveTimeMs = moveTimeMs.coerceIn(0L, 30_000L)
 
+        if (isShutDown.get()) return@withContext null
         interruptActiveSearchAsync()
 
         mutex.withLock {
             for (attempt in 0..1) {
+                if (isShutDown.get()) return@withLock null
                 ensureStartedLocked(binary)
                 val result = executeSearchLocked(
                     binary = binary,
@@ -235,9 +246,9 @@ class StockfishEngine internal constructor(
                 if (result != null && result.bestMoveUci != null && result.bestMoveUci in legalUcis) {
                     return@withLock result
                 }
-                if (attempt == 0) {
+                if (attempt == 0 && !isShutDown.get()) {
                     withContext(NonCancellable) {
-                        forceRestartLocked(binary)
+                        forceDestroyProcessLocked()
                     }
                 }
             }
@@ -263,9 +274,30 @@ class StockfishEngine internal constructor(
     }
 
     fun shutdown() {
+        isShutDown.set(true)
         activeSearch?.let { sendStopOnce(it) }
         activeSearch = null
-        forceDestroyProcessLocked()
+
+        var locked = mutex.tryLock()
+        if (!locked) {
+            val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(250L)
+            while (!locked && System.nanoTime() < deadlineNs) {
+                try {
+                    Thread.sleep(10L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+                locked = mutex.tryLock()
+            }
+        }
+        try {
+            forceDestroyProcessLocked()
+        } finally {
+            if (locked) {
+                mutex.unlock()
+            }
+        }
         synchronized(executorLock) {
             stopExecutor.shutdownNow()
             readExecutor.shutdownNow()
@@ -301,17 +333,53 @@ class StockfishEngine internal constructor(
         var bestMove: String? = null
         var awaitingBestMove = false
         var sawForeignOutput = false
+        var sawIllegalBestMove = false
         var lastEmittedDepth = -1
 
         try {
+            if (isShutDown.get() || handle.stopRequested.get()) {
+                handle.completed.set(true)
+                return null
+            }
             sendCommandLocked(positionCmd)
             val goCmd = when {
                 infinite -> "go infinite"
                 moveTimeMs > 0L -> "go depth $targetDepth movetime $moveTimeMs"
                 else -> "go depth $targetDepth"
             }
+            val safeGoCmd = StockfishUciGuard.sanitizeUciCommand(goCmd)
+            var writerMissing = false
+            val startedGo = synchronized(writeLock) {
+                if (handle.stopRequested.get() || isShutDown.get() || safeGoCmd == null) {
+                    handle.completed.set(true)
+                    false
+                } else {
+                    val w = writer
+                    if (w == null) {
+                        writerMissing = true
+                        handle.completed.set(true)
+                        false
+                    } else {
+                        w.write(safeGoCmd)
+                        w.newLine()
+                        w.flush()
+                        handle.goSent.set(true)
+                        true
+                    }
+                }
+            }
+            if (!startedGo) {
+                if (writerMissing) {
+                    isInitialized = false
+                    withContext(NonCancellable) {
+                        if (!isShutDown.get()) {
+                            forceRestartLocked(binary)
+                        }
+                    }
+                }
+                return null
+            }
             awaitingBestMove = true
-            sendCommandLocked(goCmd)
 
             val r = reader
             if (r == null) {
@@ -336,6 +404,7 @@ class StockfishEngine internal constructor(
                     val parsedBest = UciProtocolParser.parseBestMove(line)
                     if (parsedBest != null && parsedBest !in legalUcis) {
                         sawForeignOutput = true
+                        sawIllegalBestMove = true
                     } else {
                         bestMove = parsedBest ?: linesByPv[1]?.bestMoveUci
                     }
@@ -379,9 +448,9 @@ class StockfishEngine internal constructor(
                 }
             }
 
-            if (sawForeignOutput && linesByPv.isEmpty()) {
+            if (sawIllegalBestMove || (sawForeignOutput && linesByPv.isEmpty())) {
                 withContext(NonCancellable) {
-                    forceRestartLocked(binary)
+                    forceDestroyProcessLocked()
                 }
                 return null
             }
@@ -492,8 +561,9 @@ class StockfishEngine internal constructor(
 
     private fun sendStopOnce(handle: SearchHandle) {
         if (handle.completed.get()) return
+        handle.stopRequested.set(true)
         synchronized(writeLock) {
-            if (!handle.completed.get() && handle.stopSent.compareAndSet(false, true)) {
+            if (!handle.completed.get() && handle.goSent.get() && handle.stopSent.compareAndSet(false, true)) {
                 try {
                     writer?.apply {
                         write("stop\n")
@@ -506,17 +576,25 @@ class StockfishEngine internal constructor(
     }
 
     private suspend fun ensureStartedLocked(binary: File) {
+        if (isShutDown.get()) throw CancellationException("Stockfish engine shut down")
         if (isInitialized && process?.isAlive == true) return
         forceRestartLocked(binary)
     }
 
     private suspend fun forceRestartLocked(binary: File) {
+        if (isShutDown.get()) throw CancellationException("Stockfish engine shut down")
         forceDestroyProcessLocked()
 
         val proc = processStarter(binary)
-        process = proc
-        writer = BufferedWriter(OutputStreamWriter(proc.outputStream))
-        reader = BufferedReader(InputStreamReader(proc.inputStream))
+        synchronized(lifecycleLock) {
+            if (isShutDown.get()) {
+                try { proc.destroyForcibly() } catch (_: Throwable) {}
+                throw CancellationException("Stockfish engine shut down")
+            }
+            process = proc
+            writer = BufferedWriter(OutputStreamWriter(proc.outputStream))
+            reader = BufferedReader(InputStreamReader(proc.inputStream))
+        }
 
         sendCommandLocked("uci")
         val r = reader ?: error("Engine reader closed")
@@ -648,20 +726,31 @@ class StockfishEngine internal constructor(
     }
 
     private fun forceDestroyProcessLocked() {
-        activeSearch = null
-        isInitialized = false
-        configuredThreads = -1
-        configuredHashMb = -1
-        configuredMultiPv = -1
-        configuredLimitStrength = null
-        configuredUciElo = -1
-        pendingReadFuture?.cancel(true)
-        pendingReadFuture = null
+        val proc: Process?
+        val w: BufferedWriter?
+        val r: BufferedReader?
+        synchronized(lifecycleLock) {
+            activeSearch = null
+            isInitialized = false
+            configuredThreads = -1
+            configuredHashMb = -1
+            configuredMultiPv = -1
+            configuredLimitStrength = null
+            configuredUciElo = -1
+            pendingReadFuture?.cancel(true)
+            pendingReadFuture = null
 
-        val proc = process
+            proc = process
+            w = writer
+            r = reader
+            process = null
+            writer = null
+            reader = null
+        }
+
         try {
             synchronized(writeLock) {
-                writer?.apply {
+                w?.apply {
                     write("quit\n")
                     flush()
                 }
@@ -702,16 +791,13 @@ class StockfishEngine internal constructor(
             }
         }
         try {
-            writer?.close()
+            w?.close()
         } catch (_: Exception) {
         }
         try {
-            reader?.close()
+            r?.close()
         } catch (_: Exception) {
         }
-        process = null
-        writer = null
-        reader = null
     }
 
     companion object {

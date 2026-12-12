@@ -347,11 +347,11 @@ val signReleaseWithDebug = providers.gradleProperty("SIGN_RELEASE_WITH_DEBUG")
     .getOrElse(false)
 
 val resolvedVersionCode = providers.gradleProperty("VERSION_CODE")
-    .map { it.toIntOrNull() ?: 10 }
-    .getOrElse(10)
+    .map { it.toIntOrNull() ?: 10104 }
+    .getOrElse(10104)
 
 val resolvedVersionName = providers.gradleProperty("VERSION_NAME")
-    .orElse("1.1.0")
+    .orElse("1.1.4")
     .get()
 
 val keystorePath = providers.gradleProperty("KEYSTORE_PATH").orNull

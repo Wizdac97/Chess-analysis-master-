@@ -985,9 +985,14 @@ object TacticalPatternAnalyzer {
         val homeRank = if (mover == PieceColor.WHITE) 0 else 7
         val pawnHomeRank = if (mover == PieceColor.WHITE) 1 else 6
         if (Square.rankOf(move.from) != pawnHomeRank) return null
-        if (fromFile == 3 && before.pieceAt(2, homeRank) == Piece(mover, PieceType.BISHOP)) return "dark-squared"
-        if (fromFile == 4 && before.pieceAt(5, homeRank) == Piece(mover, PieceType.BISHOP)) return "light-squared"
-        return null
+        val bishopFile = when (fromFile) {
+            3 -> 2 // c1 (White dark-squared) or c8 (Black light-squared)
+            4 -> 5 // f1 (White light-squared) or f8 (Black dark-squared)
+            else -> return null
+        }
+        if (before.pieceAt(bishopFile, homeRank) != Piece(mover, PieceType.BISHOP)) return null
+        val isLightSquare = ((bishopFile + homeRank) and 1) == 1
+        return if (isLightSquare) "light-squared" else "dark-squared"
     }
 
     private val KNIGHT_DF = intArrayOf(-2, -1, 1, 2, 2, 1, -1, -2)

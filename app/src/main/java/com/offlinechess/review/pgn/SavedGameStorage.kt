@@ -307,6 +307,8 @@ class SavedGamesRepository(
     private val maxEntries: Int = 300
 ) {
     private val lock = Any()
+    private val backupFile: File
+        get() = File(storageFile.parentFile ?: File("."), "${storageFile.name}.bak")
     private val reviewsDir: File
         get() = File(storageFile.parentFile ?: File("."), "saved_reviews_v1")
 
@@ -452,14 +454,37 @@ class SavedGamesRepository(
     }
 
     private fun loadAllLocked(): List<SavedGameEntry> {
-        if (!storageFile.exists()) return emptyList()
-        return try {
-            val raw = storageFile.readText(Charsets.UTF_8)
-            if (raw.isBlank()) emptyList() else SavedGamesJsonCodec.decodeList(raw)
-                .sortedByDescending { it.savedAtEpochMs }
-        } catch (_: Exception) {
-            emptyList()
+        if (storageFile.exists()) {
+            try {
+                val raw = storageFile.readText(Charsets.UTF_8)
+                return if (raw.isBlank()) {
+                    emptyList()
+                } else {
+                    SavedGamesJsonCodec.decodeList(raw).sortedByDescending { it.savedAtEpochMs }
+                }
+            } catch (_: Exception) {
+                // Primary file is corrupt; preserve a copy for diagnostics and try backup recovery.
+                try {
+                    val corruptCopy = File(storageFile.parentFile ?: File("."), "${storageFile.name}.corrupt")
+                    storageFile.copyTo(corruptCopy, overwrite = true)
+                } catch (_: Exception) {
+                }
+            }
         }
+        val bak = backupFile
+        if (bak.exists()) {
+            return try {
+                val raw = bak.readText(Charsets.UTF_8)
+                if (raw.isBlank()) {
+                    emptyList()
+                } else {
+                    SavedGamesJsonCodec.decodeList(raw).sortedByDescending { it.savedAtEpochMs }
+                }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        }
+        return emptyList()
     }
 
     private fun writeAllLocked(entries: List<SavedGameEntry>) {
@@ -468,10 +493,19 @@ class SavedGamesRepository(
             parent.mkdirs()
         }
         val encoded = SavedGamesJsonCodec.encodeList(entries)
-        val tmp = File(parent ?: File("."), "${storageFile.name}.tmp")
-        tmp.writeText(encoded, Charsets.UTF_8)
-        if (!tmp.renameTo(storageFile)) {
-            storageFile.writeText(encoded, Charsets.UTF_8)
+        writeAtomically(storageFile, encoded)
+        try {
+            writeAtomically(backupFile, encoded)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun writeAtomically(target: File, content: String) {
+        val parent = target.parentFile ?: File(".")
+        val tmp = File(parent, "${target.name}.tmp")
+        tmp.writeText(content, Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            target.writeText(content, Charsets.UTF_8)
             tmp.delete()
         }
     }
@@ -512,11 +546,13 @@ internal object SavedGamesJsonCodec {
             sb.append("\"isFlipped\":").append(e.isFlipped).append(',')
             sb.append("\"plyCount\":").append(e.plyCount).append(',')
             appendStrField(sb, "sideToMoveChar", e.sideToMoveChar)
-            if (e.whiteAccuracy != null) {
-                sb.append(",\"whiteAccuracy\":").append(String.format(Locale.US, "%.2f", e.whiteAccuracy))
+            val safeWhiteAcc = e.whiteAccuracy?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
+            if (safeWhiteAcc != null) {
+                sb.append(",\"whiteAccuracy\":").append(String.format(Locale.US, "%.2f", safeWhiteAcc))
             }
-            if (e.blackAccuracy != null) {
-                sb.append(",\"blackAccuracy\":").append(String.format(Locale.US, "%.2f", e.blackAccuracy))
+            val safeBlackAcc = e.blackAccuracy?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
+            if (safeBlackAcc != null) {
+                sb.append(",\"blackAccuracy\":").append(String.format(Locale.US, "%.2f", safeBlackAcc))
             }
             if (e.reviewedDepth != null) {
                 sb.append(",\"reviewedDepth\":").append(e.reviewedDepth)
@@ -552,8 +588,8 @@ internal object SavedGamesJsonCodec {
                 isFlipped = obj["isFlipped"] as? Boolean ?: false,
                 plyCount = (obj["plyCount"] as? Number)?.toInt() ?: 0,
                 sideToMoveChar = (obj["sideToMoveChar"] as? String)?.ifBlank { null } ?: "w",
-                whiteAccuracy = (obj["whiteAccuracy"] as? Number)?.toDouble(),
-                blackAccuracy = (obj["blackAccuracy"] as? Number)?.toDouble(),
+                whiteAccuracy = (obj["whiteAccuracy"] as? Number)?.toDouble()?.takeIf { it.isFinite() },
+                blackAccuracy = (obj["blackAccuracy"] as? Number)?.toDouble()?.takeIf { it.isFinite() },
                 reviewedDepth = (obj["reviewedDepth"] as? Number)?.toInt(),
                 externalGameId = (obj["externalGameId"] as? String)?.ifBlank { null }
             )
@@ -575,16 +611,16 @@ internal object SavedGamesJsonCodec {
             appendStrField(sb, "uci", e.uci); sb.append(',')
             sb.append("\"isWhiteMove\":").append(e.isWhiteMove).append(',')
             appendStrField(sb, "classification", e.classification.name); sb.append(',')
-            sb.append("\"winProbBeforeMover\":").append(e.winProbBeforeMover).append(',')
-            sb.append("\"winProbAfterMover\":").append(e.winProbAfterMover).append(',')
-            sb.append("\"winProbLoss\":").append(e.winProbLoss).append(',')
+            sb.append("\"winProbBeforeMover\":").append(safeFinite(e.winProbBeforeMover, 0.5, 0.0, 1.0)).append(',')
+            sb.append("\"winProbAfterMover\":").append(safeFinite(e.winProbAfterMover, 0.5, 0.0, 1.0)).append(',')
+            sb.append("\"winProbLoss\":").append(safeFinite(e.winProbLoss, 0.0, 0.0, 1.0)).append(',')
             sb.append("\"evalDepth\":").append(e.evalDepth).append(',')
             sb.append("\"scoreCpWhiteAfter\":").append(e.scoreCpWhiteAfter ?: "null").append(',')
             sb.append("\"mateWhiteAfter\":").append(e.mateWhiteAfter ?: "null").append(',')
             appendNullableStrField(sb, "bestMoveUci", e.bestMoveUci); sb.append(',')
             appendNullableStrField(sb, "bestMoveSan", e.bestMoveSan); sb.append(',')
             appendStrField(sb, "explanation", e.explanation); sb.append(',')
-            sb.append("\"moveAccuracy\":").append(e.moveAccuracy).append(',')
+            sb.append("\"moveAccuracy\":").append(safeFinite(e.moveAccuracy, 100.0, 0.0, 100.0)).append(',')
             appendStringListField(sb, "bestPvUci", e.bestPvUci); sb.append(',')
             appendStringListField(sb, "refutationPvUci", e.refutationPvUci)
             sb.append('}')
@@ -658,6 +694,9 @@ internal object SavedGamesJsonCodec {
             mateTimeline = mateMap
         )
     }
+
+    private fun safeFinite(value: Double, fallback: Double, min: Double, max: Double): Double =
+        if (value.isFinite()) value.coerceIn(min, max) else fallback
 
     private fun appendStrField(sb: StringBuilder, key: String, value: String) {
         sb.append('"').append(escapeJson(key)).append("\":\"").append(escapeJson(value)).append('"')

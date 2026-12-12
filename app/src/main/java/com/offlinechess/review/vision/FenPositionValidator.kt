@@ -6,6 +6,7 @@ import com.offlinechess.review.chess.Piece
 import com.offlinechess.review.chess.PieceColor
 import com.offlinechess.review.chess.PieceType
 import com.offlinechess.review.chess.Square
+import kotlin.math.abs
 
 data class PositionValidationResult(
     val isValid: Boolean,
@@ -79,12 +80,20 @@ object FenPositionValidator {
 
         var whiteKings = 0
         var blackKings = 0
+        var whiteKingSq = -1
+        var blackKingSq = -1
         var pawnOnEndRank = false
 
         for (sq in 0..63) {
             val piece = board[sq] ?: continue
             if (piece.type == PieceType.KING) {
-                if (piece.color == PieceColor.WHITE) whiteKings++ else blackKings++
+                if (piece.color == PieceColor.WHITE) {
+                    whiteKings++
+                    whiteKingSq = sq
+                } else {
+                    blackKings++
+                    blackKingSq = sq
+                }
             }
             if (piece.type == PieceType.PAWN) {
                 val rank = Square.rankOf(sq)
@@ -108,16 +117,24 @@ object FenPositionValidator {
 
         val candidateFen = buildFen(board, sideToMove, castlingRights)
         if (errors.isEmpty()) {
-            try {
-                val pos = ChessPosition.fromFen(candidateFen)
-                val opponent = sideToMove.opposite()
-                if (pos.isInCheck(opponent)) {
-                    val oppName = if (opponent == PieceColor.WHITE) "White" else "Black"
-                    val moverName = if (sideToMove == PieceColor.WHITE) "White" else "Black"
-                    errors += "$oppName King is already in check on $moverName's turn."
+            val kingsAdjacent = whiteKingSq >= 0 &&
+                blackKingSq >= 0 &&
+                abs(Square.fileOf(whiteKingSq) - Square.fileOf(blackKingSq)) <= 1 &&
+                abs(Square.rankOf(whiteKingSq) - Square.rankOf(blackKingSq)) <= 1
+            if (kingsAdjacent) {
+                errors += "Kings cannot be adjacent."
+            } else {
+                try {
+                    val pos = ChessPosition.fromFen(candidateFen)
+                    val opponent = sideToMove.opposite()
+                    if (pos.isInCheck(opponent)) {
+                        val oppName = if (opponent == PieceColor.WHITE) "White" else "Black"
+                        val moverName = if (sideToMove == PieceColor.WHITE) "White" else "Black"
+                        errors += "$oppName King is already in check on $moverName's turn."
+                    }
+                } catch (e: Exception) {
+                    errors += "Invalid position: ${e.message ?: "unparseable FEN"}"
                 }
-            } catch (e: Exception) {
-                errors += "Invalid position: ${e.message ?: "unparseable FEN"}"
             }
         }
 

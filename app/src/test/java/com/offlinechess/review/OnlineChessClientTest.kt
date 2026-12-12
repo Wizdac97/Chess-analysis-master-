@@ -7,6 +7,7 @@ import com.offlinechess.review.online.OnlineChessClient
 import com.offlinechess.review.online.OnlineFetchResult
 import com.offlinechess.review.online.OnlinePlatform
 import com.offlinechess.review.online.ParsedOnlineUrl
+import com.offlinechess.review.online.UrlConnectionHttpFetcher
 import com.offlinechess.review.pgn.SavedGameEntry
 import com.offlinechess.review.pgn.SavedGameSource
 import com.offlinechess.review.pgn.SavedGamesRepository
@@ -348,5 +349,62 @@ class OnlineChessClientTest {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun rejectsUntrustedChessComArchiveUrlsAndForeignHosts() {
+        assertTrue(
+            OnlineChessClient.isTrustedChessComArchiveUrl(
+                "https://api.chess.com/pub/player/hikaru/games/2026/12"
+            )
+        )
+        assertFalse(OnlineChessClient.isTrustedChessComArchiveUrl("http://api.chess.com/pub/player/hikaru/games/2026/12"))
+        assertFalse(OnlineChessClient.isTrustedChessComArchiveUrl("https://evil.example/pub/player/hikaru/games/2026/12"))
+        assertFalse(OnlineChessClient.isTrustedChessComArchiveUrl("https://user@api.chess.com/pub/player/hikaru/games/2026/12"))
+        assertFalse(OnlineChessClient.isTrustedChessComArchiveUrl("https://api.chess.com:8443/pub/player/hikaru/games/2026/12"))
+
+        assertTrue(UrlConnectionHttpFetcher.isAllowedHttpsUrl("https://api.chess.com/pub/player/hikaru/games/archives"))
+        assertTrue(UrlConnectionHttpFetcher.isAllowedHttpsUrl("https://lichess.org/api/games/user/DrNykterstein"))
+        assertFalse(UrlConnectionHttpFetcher.isAllowedHttpsUrl("http://lichess.org/api/games/user/DrNykterstein"))
+        assertFalse(UrlConnectionHttpFetcher.isAllowedHttpsUrl("https://evil.example/redirect"))
+
+        val requestedUrls = mutableListOf<String>()
+        val client = OnlineChessClient(
+            http = HttpTextFetcher { url, _ ->
+                requestedUrls += url
+                when (url) {
+                    "https://api.chess.com/pub/player/hikaru/games/archives" -> HttpTextResponse(
+                        200,
+                        """{"archives":["https://evil.example/pub/steal","https://api.chess.com/pub/player/hikaru/games/2026/12"]}"""
+                    )
+                    "https://api.chess.com/pub/player/hikaru/games/2026/12" -> HttpTextResponse(200, """{"games":[]}""")
+                    else -> HttpTextResponse(500, "")
+                }
+            }
+        )
+        val res = client.fetchChessComRecentGames("hikaru", maxGames = 5)
+        assertTrue(res is OnlineFetchResult.Success)
+        assertFalse("Untrusted archive host must never be fetched", requestedUrls.any { it.contains("evil.example") })
+    }
+
+    @Test
+    fun parsesChessComEndTimeWithTimezoneSuffixAccurately() {
+        val plainUtc = OnlineChessClient.parsePgnUtcTimestampMs(
+            mapOf("UTCDate" to "2026.12.09", "UTCTime" to "15:42:10")
+        )
+        val gmtZero = OnlineChessClient.parsePgnUtcTimestampMs(
+            mapOf("Date" to "2026.12.09", "EndTime" to "15:42:10 GMT+0000")
+        )
+        val utcSuffix = OnlineChessClient.parsePgnUtcTimestampMs(
+            mapOf("Date" to "2026.12.09", "EndTime" to "15:42:10 UTC")
+        )
+        val gmtPlusTwo = OnlineChessClient.parsePgnUtcTimestampMs(
+            mapOf("Date" to "2026.12.09", "EndTime" to "17:42:10 GMT+0200")
+        )
+
+        assertNotNull(plainUtc)
+        assertEquals(plainUtc, gmtZero)
+        assertEquals(plainUtc, utcSuffix)
+        assertEquals(plainUtc, gmtPlusTwo)
     }
 }

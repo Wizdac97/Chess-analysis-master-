@@ -69,7 +69,7 @@ object ImageBitmapLoader {
         val argbBitmap = if (finalBitmap.config != Bitmap.Config.ARGB_8888) {
             val copy = finalBitmap.copy(Bitmap.Config.ARGB_8888, false)
             finalBitmap.recycle()
-            copy
+            copy ?: return null
         } else {
             finalBitmap
         }
@@ -106,6 +106,14 @@ object ImageBitmapLoader {
             ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
             ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
             ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
             else -> return bitmap
         }
         val transformed = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)

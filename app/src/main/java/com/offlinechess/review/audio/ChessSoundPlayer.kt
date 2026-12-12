@@ -9,6 +9,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -30,6 +31,7 @@ class ChessSoundPlayer(context: Context) {
     private val pendingPlayIds = ConcurrentHashMap<Int, Float>()
     private val loadedPackOrder = ArrayDeque<SoundPack>()
     private val packLock = Any()
+    private val loadLock = Any()
     private val moveCounter = AtomicInteger(0)
 
     private val soundPool: SoundPool = SoundPool.Builder()
@@ -43,20 +45,28 @@ class ChessSoundPlayer(context: Context) {
         .build()
         .apply {
             setOnLoadCompleteListener { pool, sampleId, status ->
-                if (status == 0) {
-                    loadedIds.add(sampleId)
-                    val pendingVol = pendingPlayIds.remove(sampleId)
-                    if (pendingVol != null && !released && isEnabled && !activePack.isSilent) {
-                        val vol = (pendingVol * masterVolume).coerceIn(0f, 1f)
-                        if (vol > 0.005f) {
-                            try {
-                                pool.play(sampleId, vol, vol, 1, 0, 1.0f)
-                            } catch (_: Throwable) {
-                            }
+                var volumeToPlay: Float? = null
+                synchronized(loadLock) {
+                    if (status == 0) {
+                        loadedIds.add(sampleId)
+                        val pendingVol = pendingPlayIds.remove(sampleId)
+                        if (pendingVol != null && !released && isEnabled && !activePack.isSilent) {
+                            volumeToPlay = pendingVol
+                        }
+                    } else {
+                        pendingPlayIds.remove(sampleId)
+                    }
+                    Unit
+                }
+                val pendingVol = volumeToPlay
+                if (pendingVol != null) {
+                    val vol = (pendingVol * masterVolume).coerceIn(0f, 1f)
+                    if (vol > 0.005f) {
+                        try {
+                            pool.play(sampleId, vol, vol, 1, 0, 1.0f)
+                        } catch (_: Throwable) {
                         }
                     }
-                } else {
-                    pendingPlayIds.remove(sampleId)
                 }
             }
         }
@@ -87,73 +97,111 @@ class ChessSoundPlayer(context: Context) {
 
     private fun ensurePackLoadedAsync(pack: SoundPack, playPreviewOnReady: Boolean) {
         if (pack.isSilent || released) return
-        preloadExecutor.execute {
-            try {
-                if (released) return@execute
-                if (!cacheDir.exists()) cacheDir.mkdirs()
+        try {
+            preloadExecutor.execute {
+                try {
+                    if (released) return@execute
+                    if (!cacheDir.exists()) cacheDir.mkdirs()
 
-                synchronized(packLock) {
-                    loadedPackOrder.remove(pack)
-                    loadedPackOrder.addLast(pack)
-                    while (loadedPackOrder.size > 2) {
-                        val evicted = loadedPackOrder.removeFirst()
-                        if (evicted != pack && evicted != activePack) {
-                            unloadPackLocked(evicted)
-                        } else {
-                            loadedPackOrder.addFirst(evicted)
-                            break
-                        }
-                    }
-                }
-
-                // Load preview effect (CAPTURE) FIRST so live audition responds in ~15ms!
-                val priorityOrder = listOf(ChessSoundEffect.CAPTURE, ChessSoundEffect.MOVE) +
-                    ChessSoundEffect.values().filter { it != ChessSoundEffect.CAPTURE && it != ChessSoundEffect.MOVE }
-
-                for (effect in priorityOrder) {
-                    if (released) break
-                    val variants = if (effect == ChessSoundEffect.MOVE) 3 else 1
-                    for (v in 0 until variants) {
-                        if (released) break
-                        val key = ClipKey(pack, effect, v)
-                        val existingId = soundIds[key]
-                        if (existingId != null) {
-                            if (playPreviewOnReady && effect == ChessSoundEffect.CAPTURE && v == 0) {
-                                playLoadedId(existingId, 0.96f, 1.0f)
+                    synchronized(packLock) {
+                        loadedPackOrder.remove(pack)
+                        loadedPackOrder.addLast(pack)
+                        while (loadedPackOrder.size > 2) {
+                            val evicted = loadedPackOrder.removeFirst()
+                            if (evicted != pack && evicted != activePack) {
+                                unloadPackLocked(evicted)
+                            } else {
+                                loadedPackOrder.addFirst(evicted)
+                                break
                             }
-                            continue
-                        }
-                        val wavFile = File(cacheDir, "${pack.name.lowercase()}_${effect.name.lowercase()}_$v.wav")
-                        if (!wavFile.exists() || wavFile.length() < 64L) {
-                            val pcm = ChessSoundSynthesizer.synthesize(pack, effect, v)
-                            if (pcm.isEmpty()) continue
-                            writeWavFile(wavFile, pcm, sampleRate)
-                        }
-                        val id = soundPool.load(wavFile.absolutePath, 1)
-                        soundIds[key] = id
-                        if (playPreviewOnReady && effect == ChessSoundEffect.CAPTURE && v == 0) {
-                            pendingPlayIds[id] = 0.96f
                         }
                     }
+
+                    // Load preview effect (CAPTURE) FIRST so live audition responds in ~15ms!
+                    val priorityOrder = listOf(ChessSoundEffect.CAPTURE, ChessSoundEffect.MOVE) +
+                        ChessSoundEffect.values().filter { it != ChessSoundEffect.CAPTURE && it != ChessSoundEffect.MOVE }
+
+                    for (effect in priorityOrder) {
+                        if (released) break
+                        val variants = if (effect == ChessSoundEffect.MOVE) 3 else 1
+                        for (v in 0 until variants) {
+                            if (released) break
+                            val key = ClipKey(pack, effect, v)
+                            val isPreviewClip = playPreviewOnReady && effect == ChessSoundEffect.CAPTURE && v == 0
+                            var immediatePreviewId: Int? = null
+                            val alreadyPresent = synchronized(loadLock) {
+                                val existingId = soundIds[key]
+                                if (existingId != null) {
+                                    if (isPreviewClip) {
+                                        if (loadedIds.contains(existingId)) {
+                                            immediatePreviewId = existingId
+                                        } else {
+                                            pendingPlayIds[existingId] = 0.96f
+                                        }
+                                    }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            if (immediatePreviewId != null) {
+                                playLoadedId(immediatePreviewId!!, 0.96f, 1.0f)
+                            }
+                            if (alreadyPresent) continue
+
+                            val wavFile = File(cacheDir, "${pack.name.lowercase()}_${effect.name.lowercase()}_$v.wav")
+                            if (!wavFile.exists() || wavFile.length() < 64L) {
+                                val pcm = ChessSoundSynthesizer.synthesize(pack, effect, v)
+                                if (pcm.isEmpty()) continue
+                                writeWavFile(wavFile, pcm, sampleRate)
+                            }
+                            var playAfterLoadId: Int? = null
+                            synchronized(loadLock) {
+                                if (released) return@synchronized
+                                val id = soundPool.load(wavFile.absolutePath, 1)
+                                if (id > 0) {
+                                    soundIds[key] = id
+                                    if (isPreviewClip) {
+                                        if (loadedIds.contains(id)) {
+                                            playAfterLoadId = id
+                                        } else {
+                                            pendingPlayIds[id] = 0.96f
+                                        }
+                                    }
+                                }
+                            }
+                            if (playAfterLoadId != null) {
+                                playLoadedId(playAfterLoadId!!, 0.96f, 1.0f)
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
                 }
-            } catch (_: Throwable) {
             }
+        } catch (_: RejectedExecutionException) {
+            // Player was already released concurrently; ignore safely.
         }
     }
 
     private fun unloadPackLocked(pack: SoundPack) {
-        val iter = soundIds.entries.iterator()
-        while (iter.hasNext()) {
-            val entry = iter.next()
-            if (entry.key.pack == pack) {
-                val id = entry.value
-                iter.remove()
-                loadedIds.remove(id)
-                pendingPlayIds.remove(id)
-                try {
-                    soundPool.unload(id)
-                } catch (_: Throwable) {
+        val idsToUnload = mutableListOf<Int>()
+        synchronized(loadLock) {
+            val iter = soundIds.entries.iterator()
+            while (iter.hasNext()) {
+                val entry = iter.next()
+                if (entry.key.pack == pack) {
+                    val id = entry.value
+                    iter.remove()
+                    loadedIds.remove(id)
+                    pendingPlayIds.remove(id)
+                    idsToUnload += id
                 }
+            }
+        }
+        for (id in idsToUnload) {
+            try {
+                soundPool.unload(id)
+            } catch (_: Throwable) {
             }
         }
     }
@@ -204,11 +252,22 @@ class ChessSoundPlayer(context: Context) {
     /** Plays a crisp realistic sample of [pack] immediately (even if loading on demand). */
     fun previewPack(pack: SoundPack) {
         if (!isEnabled || released || pack.isSilent || masterVolume <= 0.005f) return
-        val existing = soundIds[ClipKey(pack, ChessSoundEffect.CAPTURE, 0)]
-        if (existing != null && loadedIds.contains(existing)) {
-            playLoadedId(existing, 0.96f, 1.0f)
-        } else {
-            ensurePackLoadedAsync(pack, playPreviewOnReady = true)
+        var readyId: Int? = null
+        var pendingExisting = false
+        synchronized(loadLock) {
+            val existing = soundIds[ClipKey(pack, ChessSoundEffect.CAPTURE, 0)]
+            if (existing != null) {
+                if (loadedIds.contains(existing)) {
+                    readyId = existing
+                } else {
+                    pendingPlayIds[existing] = 0.96f
+                    pendingExisting = true
+                }
+            }
+        }
+        when {
+            readyId != null -> playLoadedId(readyId!!, 0.96f, 1.0f)
+            !pendingExisting -> ensurePackLoadedAsync(pack, playPreviewOnReady = true)
         }
     }
 

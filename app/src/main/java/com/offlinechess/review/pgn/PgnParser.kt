@@ -27,6 +27,7 @@ object PgnParser {
     private val CLK_REGEX = Regex("""\[%clk\s+([^\]]+)]""")
     private val EVAL_REGEX = Regex("""\[%eval\s+([^\]]+)]""")
     private val ANY_META_TAG_REGEX = Regex("""\[%[a-zA-Z]+\s+[^\]]*]""")
+    private val PGN_TAG_HEADER_REGEX = Regex("""\[[A-Za-z][A-Za-z0-9_]*\s+"(?:\\.|[^"\\])*"]""")
     private val MOVE_NUM_PREFIX_REGEX = Regex("""^(\d+\.+)(.+)$""")
     private val PURE_MOVE_NUM_REGEX = Regex("""^\d+\.*$""")
 
@@ -56,7 +57,7 @@ object PgnParser {
         if (normalized.isEmpty()) return ""
 
         // If external share text wraps a PGN with prose/URLs before the first [Tag "..."], strip leading wrapper
-        val firstTagIdx = normalized.indexOf('[')
+        val firstTagIdx = PGN_TAG_HEADER_REGEX.find(normalized)?.range?.first ?: -1
         if (firstTagIdx > 0) {
             val beforeTag = normalized.substring(0, firstTagIdx)
             if (!beforeTag.contains("1.")) {
@@ -109,6 +110,7 @@ object PgnParser {
                         i++
                     }
                 }
+                c == '}' -> i++
                 c == '(' -> {
                     tokens += Token.OpenParen
                     i++
@@ -130,7 +132,15 @@ object PgnParser {
                     var j = i
                     while (j < len) {
                         val ch = input[j]
-                        if (ch.isWhitespace() || ch == '{' || ch == '}' || ch == '(' || ch == ')' || ch == ';') {
+                        if (ch.isWhitespace() ||
+                            ch == '{' ||
+                            ch == '}' ||
+                            ch == '(' ||
+                            ch == ')' ||
+                            ch == ';' ||
+                            ch == '$' ||
+                            ch == '['
+                        ) {
                             break
                         }
                         j++

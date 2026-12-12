@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: "Release version name (e.g. 1.1.0)"
+        description: "Release version name (e.g. 1.1.4)"
         required: true
-        default: "1.1.0"
+        default: "1.1.4"
       version_code:
         description: "Play Store integer versionCode (must strictly increase)"
         required: true
-        default: "10"
+        default: "10104"
 
 permissions:
   contents: write
@@ -236,11 +236,11 @@ jobs:
           notes = f"""## Brilliant Analyser v{os.environ['VER']} (versionCode {os.environ['VCODE']})
 
           ### Highlights
-          - **APK Trust & Security Hardening**: Added strict HTTPS-only `network_security_config.xml` (`usesCleartextTraffic=false`), upgraded to **Android 16 (`targetSdk 36`)** and **APK Signature Scheme v2 + v3**, kept R8 shrinking with transparent non-obfuscated open-source bytecode (`-dontobfuscate`), and automated `apksigner` certificate verification in CI.
-          - **Rock-Steady Board & Pinned Bottom Controls**: Locked the Coach banner, match strip, and MultiPV lines panel to fixed heights and constrained the board stage with `BoxWithConstraints` so the chessboard never jumps between moves and `Show`, `Best`, `Flip`, `Report`, and `Next` never clip or disappear—even with 3 MultiPV lines enabled.
-          - **4 Curated Acoustic Soundscapes**: Streamlined audio profiles to **Walnut Wood**, **Tournament Classic**, and two new physical-modeling soundscapes (**Velvet Felt** and **Grandmaster Ivory**), with safe migration for saved preferences.
-          - **Cleaner Top Bar Navigation**: Moved the Board & Style Studio button strictly inside **Settings**, removing the duplicate icon from the main and report top bars.
-          - **Brilliant (`!!`) Icon & Free Chess.com / Lichess Sync**: Sculpted gold Knight + teal `!!` launcher icon and free public-API sync for Chess.com and Lichess played games.
+          - **Stockfish Engine & Concurrency Hardening**: Eliminated stop-before-go search stalls, ensured illegal `bestmove` output cleanly resets the engine with a single restart, synchronized shutdown teardown, and sequenced `ucinewgame` resets before starting new reviews or live searches.
+          - **Accurate Move Classification & Coach Explanations**: Prevented cancelled/partial evaluations from misclassifying forced-mate positions, preserved existing classifications during live refinement and repeated positions, fixed Black's opening pawn bishop-diagonal color descriptions, and prevented Play-vs-Stockfish stalls on empty stream completions.
+          - **Resilient Saved Games & Online Sync**: Added automatic `.bak` backup recovery and `.corrupt` quarantine for saved games, sanitized non-finite floating-point accuracy values before JSON serialization, enforced strict HTTPS host and redirect validation for Chess.com and Lichess sync, and fixed Chess.com PGN `EndTime` timestamp parsing with timezone suffixes.
+          - **PGN Parser, Board Scanner & Audio Reliability**: Fixed tokenization of glued NAGs/tags, bracketed share wrappers, and stray braces; guarded nullable bitmap conversions and added EXIF transpose/transverse support; added explicit adjacent-kings FEN validation; and synchronized SoundPool loading callbacks to prevent dropped audio previews.
+          - **Compose UI & Accessibility Polish**: Updated interactive crop, board-editor, and evaluation-graph gestures to avoid stale layout/callback captures, added vertical scrolling to compact dialogs, fixed Game Report viewport sizing, and expanded top-bar action targets to 48dp.
 
           ### Build & Binary Audit
           - **Signing mode:** `{os.environ['SIGN_MODE']}` (APK Signature Scheme v2 + v3 verified)

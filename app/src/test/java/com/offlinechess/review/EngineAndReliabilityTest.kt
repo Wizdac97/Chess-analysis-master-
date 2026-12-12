@@ -25,8 +25,10 @@ import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -254,8 +256,105 @@ class EngineAndReliabilityTest {
         engine.shutdown()
     }
 
+    @Test
+    fun moveClassifierDoesNotMisclassifyForcedMateWhenEvalAfterIsNull() {
+        val pos = ChessPosition.fromFen("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 30")
+        val rd8 = pos.sanToMove("Rd8#")!!
+        val evalBefore = PositionEvaluation(
+            fen = pos.toFen(),
+            depth = 16,
+            lines = listOf(EngineLine(1, 16, 20, null, 1, null, listOf("d1d8"))),
+            bestMoveUci = "d1d8"
+        )
+        // Non-terminal forced-mate position with evalAfter = null (simulating cancelled search):
+        // even when a non-top move is played, null evalAfter must NOT fabricate cpAfter=0 and misclassify as MISS/MISTAKE/BLUNDER.
+        val mateIn3Pos = ChessPosition.fromFen("5rk1/5ppp/8/8/8/8/5PPP/3R1RK1 w - - 0 30")
+        val altMove = mateIn3Pos.sanToMove("Rfe1")!!
+        val mateBefore = PositionEvaluation(
+            fen = mateIn3Pos.toFen(),
+            depth = 16,
+            lines = listOf(EngineLine(1, 16, 20, null, 3, null, listOf("d1d8"))),
+            bestMoveUci = "d1d8"
+        )
+
+        val result = MoveClassifier.classifyMove(
+            ply = 59,
+            positionBefore = mateIn3Pos,
+            move = altMove,
+            san = "Rfe1",
+            evalBefore = mateBefore,
+            evalAfter = null,
+            isBookMove = false,
+            gameStatusAfter = GameStatus.IN_PROGRESS
+        )
+        assertNotEquals(MoveClassification.BLUNDER, result.classification)
+        assertNotEquals(MoveClassification.MISS, result.classification)
+        assertNotEquals(MoveClassification.MISTAKE, result.classification)
+
+        // Checkmate move with evalAfter = null still records checkmate accurately
+        val mateRes = MoveClassifier.classifyMove(
+            ply = 59,
+            positionBefore = pos,
+            move = rd8,
+            san = "Rd8#",
+            evalBefore = evalBefore,
+            evalAfter = null,
+            isBookMove = false,
+            gameStatusAfter = GameStatus.CHECKMATE
+        )
+        assertEquals(MoveClassification.BEST, mateRes.classification)
+        assertEquals(1, mateRes.mateWhiteAfter)
+    }
+
+    @Test
+    fun stockfishEngineRestartsOnIllegalBestMoveEvenWithPartialLinesAndStopsAfterShutdown() = runBlocking {
+        val starts = AtomicInteger(0)
+        val sentCommands = CopyOnWriteArrayList<String>()
+        val fakeBinary = File("/tmp/fake_stockfish")
+        val engine = StockfishEngine(
+            binaryLocator = { fakeBinary },
+            nativeLibDirProvider = { "/tmp" },
+            deviceAbisProvider = { listOf("arm64-v8a") },
+            processStarter = {
+                val attempt = starts.incrementAndGet()
+                FakeUciProcess(
+                    sentCommands = sentCommands,
+                    illegalBestMoveOnGo = (attempt == 1)
+                )
+            }
+        )
+
+        val start = ChessPosition.initial()
+        val afterE4 = start.applyMove(start.sanToMove("e4")!!)
+
+        // First search emits a valid info line followed by an illegal bestmove:
+        // engine must destroy the desynced process, restart once, and recover cleanly.
+        val recoveredEval = engine.analyzePositionOnce(
+            fen = afterE4.toFen(),
+            targetDepth = 12,
+            moveTimeMs = 200L,
+            multiPv = 1
+        )
+        assertNotNull(recoveredEval)
+        assertEquals("e7e5", recoveredEval!!.bestMoveUci)
+        assertEquals("Expected illegal bestmove to trigger exactly one restart", 2, starts.get())
+
+        engine.shutdown()
+        engine.shutdown() // idempotent
+        assertNull(
+            engine.analyzePositionOnce(
+                fen = afterE4.toFen(),
+                targetDepth = 8,
+                moveTimeMs = 100L,
+                multiPv = 1
+            )
+        )
+        assertEquals("Shutdown engine must not spawn new processes", 2, starts.get())
+    }
+
     private class FakeUciProcess(
-        private val sentCommands: MutableList<String>
+        private val sentCommands: MutableList<String>,
+        private val illegalBestMoveOnGo: Boolean = false
     ) : Process() {
         private val engineToClientOut = PipedOutputStream()
         private val engineToClientIn = PipedInputStream(engineToClientOut, 65536)
@@ -279,7 +378,11 @@ class EngineAndReliabilityTest {
                         line == "isready" -> respond("readyok")
                         line.startsWith("go ") -> {
                             respond("info depth 12 seldepth 16 multipv 1 score cp -20 wdl 200 600 200 pv e7e5 g1f3")
-                            respond("bestmove e7e5")
+                            if (illegalBestMoveOnGo) {
+                                respond("bestmove a1a1")
+                            } else {
+                                respond("bestmove e7e5")
+                            }
                         }
                         line == "quit" -> {
                             alive = false

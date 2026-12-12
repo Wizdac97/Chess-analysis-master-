@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +80,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.launch
 
@@ -677,6 +679,7 @@ fun EvaluationSparklineGraph(
     modifier: Modifier = Modifier
 ) {
     if (totalPlies <= 0) return
+    val latestOnSelectPly by rememberUpdatedState(onSelectPly)
 
     Surface(
         color = Color(0xFF3E3B37),
@@ -692,8 +695,8 @@ fun EvaluationSparklineGraph(
                 .pointerInput(totalPlies) {
                     detectTapGestures { offset ->
                         val ratio = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        val ply = (ratio * totalPlies).toInt().coerceIn(0, totalPlies)
-                        onSelectPly(ply)
+                        val ply = (ratio * totalPlies).roundToInt().coerceIn(0, totalPlies)
+                        latestOnSelectPly(ply)
                     }
                 }
         ) {

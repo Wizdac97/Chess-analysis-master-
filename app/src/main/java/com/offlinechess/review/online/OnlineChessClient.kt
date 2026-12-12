@@ -7,6 +7,7 @@ import com.offlinechess.review.pgn.PgnSerializer
 import com.offlinechess.review.pgn.SavedGamesJsonCodec
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.net.URI
 import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.text.SimpleDateFormat
@@ -294,7 +295,7 @@ class OnlineChessClient(
         } ?: return emptyList()
         val list = root["archives"] as? List<*> ?: return emptyList()
         return list.mapNotNull { item ->
-            (item as? String)?.trim()?.takeIf { it.startsWith("https://") }
+            (item as? String)?.trim()?.takeIf { isTrustedChessComArchiveUrl(it) }
         }
     }
 
@@ -641,19 +642,46 @@ class OnlineChessClient(
             return if (cut >= 16) cleaned.substring(0, cut).trim() else cleaned.take(48).trim()
         }
 
+        private val PGN_TIME_REGEX = Regex("""\b(\d{1,2}:\d{2}:\d{2})\b""")
+        private val GMT_OFFSET_REGEX = Regex("""(?:GMT|UTC)([+-])(\d{2}):?(\d{2})""", RegexOption.IGNORE_CASE)
+
+        internal fun isTrustedChessComArchiveUrl(rawUrl: String): Boolean {
+            val uri = try {
+                URI(rawUrl.trim())
+            } catch (_: Exception) {
+                return false
+            }
+            val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
+            val host = uri.host?.lowercase(Locale.US) ?: return false
+            if (scheme != "https") return false
+            if (!uri.userInfo.isNullOrEmpty()) return false
+            if (uri.port != -1 && uri.port != 443) return false
+            if (host != "api.chess.com") return false
+            return uri.path.orEmpty().startsWith("/pub/")
+        }
+
         internal fun parsePgnUtcTimestampMs(tags: Map<String, String>): Long? {
-            val dateStr = tags["UTCDate"]?.takeIf { it.isNotBlank() && !it.contains('?') }
-                ?: tags["Date"]?.takeIf { it.isNotBlank() && !it.contains('?') }
+            val dateStr = tags["UTCDate"]?.trim()?.takeIf { it.isNotBlank() && !it.contains('?') }
+                ?: tags["Date"]?.trim()?.takeIf { it.isNotBlank() && !it.contains('?') }
                 ?: return null
-            val timeStr = tags["UTCTime"]?.takeIf { it.isNotBlank() && !it.contains('?') }
-                ?: tags["EndTime"]?.takeIf { it.isNotBlank() && !it.contains('?') }
-                ?: "00:00:00"
+            val rawTime = tags["UTCTime"]?.trim()?.takeIf { it.isNotBlank() && !it.contains('?') }
+                ?: tags["EndTime"]?.trim()?.takeIf { it.isNotBlank() && !it.contains('?') }
+            val extractedTime = rawTime?.let { PGN_TIME_REGEX.find(it)?.groupValues?.getOrNull(1) } ?: "00:00:00"
+            val offsetMs = rawTime?.let { time ->
+                GMT_OFFSET_REGEX.find(time)?.let { match ->
+                    val sign = if (match.groupValues[1] == "-") -1L else 1L
+                    val hours = match.groupValues[2].toLongOrNull() ?: 0L
+                    val mins = match.groupValues[3].toLongOrNull() ?: 0L
+                    sign * (hours * 3_600_000L + mins * 60_000L)
+                }
+            } ?: 0L
+
             return try {
-                val fmt = SimpleDateFormat("yyyy.MM.dd HH:mm:ss", Locale.US).apply {
+                val fmt = SimpleDateFormat("yyyy.MM.dd H:mm:ss", Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("UTC")
                     isLenient = false
                 }
-                fmt.parse("$dateStr $timeStr")?.time
+                fmt.parse("$dateStr $extractedTime")?.time?.minus(offsetMs)
             } catch (_: Exception) {
                 try {
                     val fmt = SimpleDateFormat("yyyy.MM.dd", Locale.US).apply {

@@ -256,6 +256,10 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PositionEvaluation>?): Boolean =
             size > MAX_EVAL_CACHE_ENTRIES
     }
+    private val repetitionKeyCache = object : LinkedHashMap<String, String>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean =
+            size > MAX_REPETITION_CACHE_ENTRIES
+    }
 
     private var activeLoadedGame: ParsedPgnGame? = null
     private var mainlineEvaluationsBackup: Map<Int, MoveEvaluationResult> = emptyMap()
@@ -268,6 +272,8 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     private var backfillJob: Job? = null
     private var engineReplyJob: Job? = null
     private var scanLoadJob: Job? = null
+    private var boardRecognitionJob: Job? = null
+    private var boardScanSessionToken: Long = 0L
     private var autoPlayJob: Job? = null
     private var pvDemoJob: Job? = null
     private var onlineSyncJob: Job? = null
@@ -759,7 +765,6 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         cachedReview: CachedGameReview? = null
     ) {
         cancelBackgroundJobs()
-        viewModelScope.launch { engine.resetGameState() }
         activeLoadedGame = game
         val startPos = ChessPosition.fromFen(game.initialFen)
         val sanHistory = game.mainline.map { it.san }
@@ -845,16 +850,15 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
             _uiState.value.engineAvailability is EngineAvailability.Available &&
             game.mainline.isNotEmpty()
         ) {
-            startFullGameReview()
+            startFullGameReview(resetEngineFirst = true)
         } else {
-            refreshLiveAnalysisForCurrentPly()
+            refreshLiveAnalysisForCurrentPly(resetEngineFirst = true)
         }
         soundPlayer.play(ChessSoundEffect.GAME_START)
     }
 
     fun startNewFreeBoard() {
         cancelBackgroundJobs()
-        viewModelScope.launch { engine.resetGameState() }
         activeLoadedGame = null
         mainlineEvaluationsBackup = emptyMap()
         mainlineCpTimelineBackup = emptyMap()
@@ -898,7 +902,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 isCurrentGameSaved = false
             )
         }
-        refreshLiveAnalysisForCurrentPly()
+        refreshLiveAnalysisForCurrentPly(resetEngineFirst = true)
     }
 
     fun loadCustomFenPosition(
@@ -909,7 +913,6 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         title: String? = null
     ) {
         cancelBackgroundJobs()
-        viewModelScope.launch { engine.resetGameState() }
         activeLoadedGame = null
         mainlineEvaluationsBackup = emptyMap()
         mainlineCpTimelineBackup = emptyMap()
@@ -958,11 +961,13 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 isCurrentGameSaved = savedGameId != null
             )
         }
-        refreshLiveAnalysisForCurrentPly()
+        refreshLiveAnalysisForCurrentPly(resetEngineFirst = true)
     }
 
     fun startBoardScanFromUri(uri: Uri) {
         scanLoadJob?.cancel()
+        boardRecognitionJob?.cancel()
+        boardScanSessionToken++
         scanLoadJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -1025,7 +1030,9 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     fun runBoardRecognition() {
         val currentSession = _uiState.value.boardScanSession ?: return
         if (currentSession.isRecognizing) return
-        viewModelScope.launch {
+        boardRecognitionJob?.cancel()
+        val token = ++boardScanSessionToken
+        boardRecognitionJob = viewModelScope.launch {
             _uiState.update { s ->
                 val cur = s.boardScanSession ?: return@update s
                 s.copy(boardScanSession = cur.copy(isRecognizing = true))
@@ -1044,6 +1051,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 sideToMove = recognized.suggestedSideToMove,
                 castlingRights = inferredCastling
             )
+            if (token != boardScanSessionToken) return@launch
             _uiState.update { s ->
                 val cur = s.boardScanSession ?: return@update s
                 s.copy(
@@ -1064,6 +1072,9 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun backToCropStep() {
+        boardRecognitionJob?.cancel()
+        boardRecognitionJob = null
+        boardScanSessionToken++
         _uiState.update { s ->
             val session = s.boardScanSession ?: return@update s
             s.copy(boardScanSession = session.copy(step = BoardScanStep.CROPPING, isRecognizing = false))
@@ -1071,6 +1082,11 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun dismissBoardScan() {
+        scanLoadJob?.cancel()
+        scanLoadJob = null
+        boardRecognitionJob?.cancel()
+        boardRecognitionJob = null
+        boardScanSessionToken++
         _uiState.update { it.copy(boardScanSession = null, isDecodingScanImage = false) }
     }
 
@@ -1418,7 +1434,17 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         stopAutoPlay()
         val state = _uiState.value
         val clamped = targetPly.coerceIn(0, state.moves.size)
-        if (clamped == state.currentPly && state.liveEval != null) return
+        if (clamped == state.currentPly) {
+            if (state.liveEval == null &&
+                !state.isFullReviewRunning &&
+                liveAnalysisJob?.isActive != true &&
+                state.engineAvailability is EngineAvailability.Available &&
+                state.gameStatus == GameStatus.IN_PROGRESS
+            ) {
+                refreshLiveAnalysisForCurrentPly()
+            }
+            return
+        }
 
         val pos = if (clamped == 0) {
             ChessPosition.fromFen(state.initialFen)
@@ -2057,7 +2083,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun startFullGameReview() {
+    fun startFullGameReview(resetEngineFirst: Boolean = false) {
         val state = _uiState.value
         if (state.moves.isEmpty()) return
         if (state.engineAvailability !is EngineAvailability.Available) {
@@ -2076,6 +2102,9 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         val reviewMultiPv = maxOf(2, state.engineConfig.multiPv)
 
         fullReviewJob = viewModelScope.launch {
+            if (resetEngineFirst) {
+                engine.resetGameState()
+            }
             _uiState.update {
                 it.copy(
                     isFullReviewRunning = true,
@@ -2383,7 +2412,10 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    private fun refreshLiveAnalysisForCurrentPly(onFirstDepthAvailable: (() -> Unit)? = null) {
+    private fun refreshLiveAnalysisForCurrentPly(
+        resetEngineFirst: Boolean = false,
+        onFirstDepthAvailable: (() -> Unit)? = null
+    ) {
         liveAnalysisJob?.cancel()
         backfillJob?.cancel()
         val state = _uiState.value
@@ -2401,11 +2433,29 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         if (state.gameStatus != GameStatus.IN_PROGRESS) {
             if (state.currentPly > 0) {
                 val node = state.moves[state.currentPly - 1]
+                val existingTerminalEval = state.evaluationsByPly[node.ply]
+                val evalBefore = getCachedEval(node.fenBefore)
+                if (existingTerminalEval != null && evalBefore == null) {
+                    _uiState.update { s ->
+                        if (s.currentPly != node.ply || s.currentPosition.toFen() != fen) return@update s
+                        s.copy(
+                            liveEval = null,
+                            lastDisplayedCpWhite = existingTerminalEval.scoreCpWhiteAfter,
+                            lastDisplayedMateWhite = existingTerminalEval.mateWhiteAfter
+                        )
+                    }
+                    if (resetEngineFirst) {
+                        liveAnalysisJob = viewModelScope.launch { engine.resetGameState() }
+                    }
+                    return
+                }
                 val prevToSq = state.moves.getOrNull(state.currentPly - 2)?.move?.to
                 val statusSnapshot = state.gameStatus
-                val evalBefore = getCachedEval(node.fenBefore)
                 val engineLabel = activeEngineLabel()
                 liveAnalysisJob = viewModelScope.launch {
+                    if (resetEngineFirst) {
+                        engine.resetGameState()
+                    }
                     val result = withContext(Dispatchers.Default) {
                         val posBefore = ChessPosition.fromFen(node.fenBefore)
                         val terminalEval = PositionEvaluation(fen = fen, depth = 99, isSearching = false, engineName = engineLabel)
@@ -2422,7 +2472,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                         )
                     }
                     _uiState.update { s ->
-                        if (s.currentPosition.toFen() != fen) return@update s
+                        if (s.currentPly != node.ply || s.currentPosition.toFen() != fen) return@update s
                         val nextMap = s.evaluationsByPly + (node.ply to result)
                         s.copy(
                             liveEval = null,
@@ -2438,6 +2488,8 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                         )
                     }
                 }
+            } else if (resetEngineFirst) {
+                liveAnalysisJob = viewModelScope.launch { engine.resetGameState() }
             }
             return
         }
@@ -2447,7 +2499,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         val liveMultiPv = state.engineConfig.multiPv
         val infiniteLive = state.engineConfig.infiniteLiveAnalysis && onFirstDepthAvailable == null
 
-        if (!infiniteLive && cached != null && cached.depth >= targetDepth &&
+        if (!resetEngineFirst && !infiniteLive && cached != null && cached.depth >= targetDepth &&
             cached.lines.size >= minOf(liveMultiPv, state.currentPosition.legalMoves().size.coerceAtLeast(1)) &&
             (state.currentPly == 0 || (state.evaluationsByPly[state.currentPly]?.evalDepth ?: 0) >= targetDepth)
         ) {
@@ -2467,13 +2519,19 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         }
 
         liveAnalysisJob = viewModelScope.launch {
+            if (resetEngineFirst) {
+                engine.resetGameState()
+            }
             var evalBeforeForPly: PositionEvaluation? = null
             var isBookPly = false
             val existingPlyEval = _uiState.value.evaluationsByPly[plyAtLaunch]
-            val needsClassification = plyAtLaunch > 0 &&
-                (existingPlyEval == null || existingPlyEval.evalDepth < targetDepth)
-            if (needsClassification) {
-                val node = movesAtLaunch[plyAtLaunch - 1]
+            val nodeAtLaunch = if (plyAtLaunch > 0) movesAtLaunch.getOrNull(plyAtLaunch - 1) else null
+            if (nodeAtLaunch != null) {
+                evalBeforeForPly = getCachedEval(nodeAtLaunch.fenBefore)?.takeIf { it.lines.isNotEmpty() }
+            }
+            val needsClassification = nodeAtLaunch != null &&
+                (existingPlyEval == null || existingPlyEval.evalDepth < targetDepth || infiniteLive)
+            if (needsClassification && nodeAtLaunch != null) {
                 isBookPly = withContext(Dispatchers.Default) {
                     OpeningBook.isBookPrefix(
                         movesAtLaunch.take(plyAtLaunch).map { it.san },
@@ -2481,18 +2539,18 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                     )
                 }
                 val historyBefore = movesAtLaunch.take(plyAtLaunch - 1).map { it.uci }
-                evalBeforeForPly = getCachedEval(node.fenBefore)?.takeIf { it.depth >= targetDepth && it.lines.isNotEmpty() }
-                if (evalBeforeForPly == null) {
-                    evalBeforeForPly = engine.analyzePositionOnce(
-                        fen = node.fenBefore,
+                if (evalBeforeForPly == null || evalBeforeForPly.depth < targetDepth) {
+                    val freshBefore = engine.analyzePositionOnce(
+                        fen = nodeAtLaunch.fenBefore,
                         targetDepth = targetDepth,
                         moveTimeMs = targetMoveTimeMs,
                         multiPv = maxOf(2, liveMultiPv),
                         initialFen = initialFenAtLaunch,
                         historyUciMoves = historyBefore
                     )
-                    if (evalBeforeForPly != null) {
-                        putCachedEval(node.fenBefore, evalBeforeForPly)
+                    if (freshBefore != null) {
+                        evalBeforeForPly = freshBefore
+                        putCachedEval(nodeAtLaunch.fenBefore, freshBefore)
                     }
                 }
             }
@@ -2518,14 +2576,18 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 // Offload classification & tactical commentary off the Main thread, and refine as depth deepens!
                 var newClassified: MoveEvaluationResult? = null
                 val curBeforeUpdate = _uiState.value
-                if (curBeforeUpdate.currentPosition.toFen() == fen &&
+                if (curBeforeUpdate.currentPly == plyAtLaunch &&
+                    curBeforeUpdate.currentPosition.toFen() == fen &&
                     plyAtLaunch > 0 &&
                     eval.lines.isNotEmpty()
                 ) {
                     val existing = curBeforeUpdate.evaluationsByPly[plyAtLaunch]
-                    val shouldClassifyOrRefine = existing == null ||
-                        (!eval.isSearching && eval.depth >= existing.evalDepth) ||
-                        eval.depth >= existing.evalDepth + 2
+                    val canClassifyWithoutDataLoss = existing == null || evalBeforeForPly != null
+                    val shouldClassifyOrRefine = canClassifyWithoutDataLoss && (
+                        existing == null ||
+                            (!eval.isSearching && eval.depth >= existing.evalDepth) ||
+                            eval.depth >= existing.evalDepth + 2
+                        )
                     if (shouldClassifyOrRefine) {
                         val node = movesAtLaunch.getOrNull(plyAtLaunch - 1)
                         if (node != null && node.fenAfter == fen) {
@@ -2549,7 +2611,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 }
 
                 _uiState.update { s ->
-                    if (s.currentPosition.toFen() != fen) return@update s
+                    if (s.currentPly != plyAtLaunch || s.currentPosition.toFen() != fen) return@update s
                     val updatedEvals = if (newClassified != null) {
                         s.evaluationsByPly + (newClassified.ply to newClassified)
                     } else {
@@ -2596,6 +2658,14 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 if (!triggeredCallback && !eval.isSearching) {
                     triggeredCallback = true
                     onFirstDepthAvailable?.invoke()
+                }
+            }
+
+            if (!triggeredCallback && onFirstDepthAvailable != null) {
+                val stillHere = _uiState.value
+                if (stillHere.currentPly == plyAtLaunch && stillHere.currentPosition.toFen() == fen) {
+                    triggeredCallback = true
+                    onFirstDepthAvailable.invoke()
                 }
             }
         }
@@ -2666,6 +2736,17 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
+    private fun repetitionKeyForFen(fen: String): String {
+        synchronized(evalCacheLock) {
+            repetitionKeyCache[fen]?.let { return it }
+        }
+        val key = ChessPosition.fromFen(fen).repetitionKey()
+        synchronized(evalCacheLock) {
+            repetitionKeyCache[fen] = key
+        }
+        return key
+    }
+
     private fun computeGameStatusAtPly(
         initialFen: String,
         moves: List<PgnMoveNode>,
@@ -2675,9 +2756,9 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         else ChessPosition.fromFen(moves[ply - 1].fenAfter)
 
         val keys = ArrayList<String>(ply + 1)
-        keys.add(ChessPosition.fromFen(initialFen).repetitionKey())
+        keys.add(repetitionKeyForFen(initialFen))
         for (i in 0 until ply.coerceAtMost(moves.size)) {
-            keys.add(ChessPosition.fromFen(moves[i].fenAfter).repetitionKey())
+            keys.add(repetitionKeyForFen(moves[i].fenAfter))
         }
         return pos.evaluateGameStatus(keys)
     }
@@ -2690,6 +2771,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         liveAnalysisJob?.cancel()
         engineReplyJob?.cancel()
         scanLoadJob?.cancel()
+        boardRecognitionJob?.cancel()
     }
 
     override fun onCleared() {
@@ -2702,6 +2784,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
 
     companion object {
         private const val MAX_EVAL_CACHE_ENTRIES = 512
+        private const val MAX_REPETITION_CACHE_ENTRIES = 1024
         private const val MAX_IMPORT_PGN_BYTES = 10 * 1024 * 1024 // 10 MiB safety cap
         private const val PREF_CHESS_COM_USERNAME = "online_chess_com_username"
         private const val PREF_LICHESS_USERNAME = "online_lichess_username"

@@ -273,7 +273,10 @@ fun GamesMenuDialog(
             Text("Load & Analyze Games", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
                 TactileBevelButton(
                     onClick = {
                         onDismiss()
