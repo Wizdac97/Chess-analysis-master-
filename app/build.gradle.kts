@@ -347,11 +347,11 @@ val signReleaseWithDebug = providers.gradleProperty("SIGN_RELEASE_WITH_DEBUG")
     .getOrElse(false)
 
 val resolvedVersionCode = providers.gradleProperty("VERSION_CODE")
-    .map { it.toIntOrNull() ?: 10105 }
-    .getOrElse(10105)
+    .map { it.toIntOrNull() ?: 10106 }
+    .getOrElse(10106)
 
 val resolvedVersionName = providers.gradleProperty("VERSION_NAME")
-    .orElse("1.1.5")
+    .orElse("1.1.6")
     .get()
 
 val keystorePath = providers.gradleProperty("KEYSTORE_PATH").orNull
@@ -392,13 +392,19 @@ android {
     }
 
     signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
         if (hasReleaseKeystore) {
             create("release") {
                 storeFile = File(keystorePath!!)
                 storePassword = keystorePassword
                 keyAlias = keyAliasValue
                 keyPassword = keyPasswordValue
-                enableV1Signing = false
+                // Keep v1 (JAR) alongside v2 + v3 for full compatibility across OEM
+                // installers/scanners (e.g., Xiaomi/POCO HyperOS/MIUI) and Android 7-16.
+                enableV1Signing = true
                 enableV2Signing = true
                 enableV3Signing = true
             }
