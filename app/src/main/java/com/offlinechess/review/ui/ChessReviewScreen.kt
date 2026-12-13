@@ -55,6 +55,7 @@ import com.offlinechess.review.chess.GameStatus
 import com.offlinechess.review.chess.Piece
 import com.offlinechess.review.chess.PieceColor
 import com.offlinechess.review.chess.PieceType
+import com.offlinechess.review.training.MiddlegameTacticsLibrary
 import com.offlinechess.review.training.OpeningsLibrary
 import com.offlinechess.review.training.PuzzlesLibrary
 import com.offlinechess.review.ui.ChessPieceRenderer.drawPiece
@@ -80,6 +81,7 @@ fun ChessReviewScreen(
     var showSaveGameDialog by remember { mutableStateOf(false) }
     var showOpeningsDialog by remember { mutableStateOf(false) }
     var showPuzzlesDialog by remember { mutableStateOf(false) }
+    var showMiddlegameTacticsDialog by remember { mutableStateOf(false) }
     var showEngineDialog by remember { mutableStateOf(false) }
     var showAppearanceStudioDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
@@ -87,6 +89,7 @@ fun ChessReviewScreen(
     val scanSession = state.boardScanSession
     val openingSession = state.openingTrainerSession
     val puzzleSession = state.puzzleSession
+    val middlegameTacticSession = state.middlegameTacticSession
     if (scanSession != null) {
         BackHandler {
             if (scanSession.step == BoardScanStep.VERIFYING) {
@@ -163,6 +166,32 @@ fun ChessReviewScreen(
             onNextPuzzle = { viewModel.startNextPuzzleByElo() },
             onOpenPuzzlesList = { showPuzzlesDialog = true },
             onExit = { viewModel.closePuzzleSolver() }
+        )
+    } else if (middlegameTacticSession != null) {
+        BackHandler { viewModel.closeMiddlegameTactic() }
+        MiddlegameTacticsScreen(
+            session = middlegameTacticSession,
+            progress = state.trainingProgress,
+            boardTheme = state.boardTheme,
+            pieceSet = state.pieceSet,
+            onMoveAttempt = { from, to -> viewModel.tryMiddlegameTacticMove(from, to) },
+            onSelectPromotion = { viewModel.confirmMiddlegameTacticPromotion(it) },
+            onDismissPromotion = { viewModel.cancelMiddlegameTacticPromotion() },
+            onIllegalMove = { viewModel.playIllegalMoveSound() },
+            onToggleSignals = { viewModel.toggleMiddlegameTacticSignals() },
+            onHint = { viewModel.requestMiddlegameTacticHint() },
+            onRevealSolution = { viewModel.revealMiddlegameTacticSolution() },
+            onRetry = { viewModel.retryMiddlegameTactic() },
+            onFlipBoard = { viewModel.toggleMiddlegameTacticFlip() },
+            onAnalyzeInStockfish = {
+                viewModel.analyzeMiddlegameTacticInStockfish(
+                    drill = middlegameTacticSession.drill,
+                    playedMoves = middlegameTacticSession.playedMoves
+                )
+            },
+            onNextDrill = { viewModel.nextMiddlegameTactic() },
+            onOpenMotifsList = { showMiddlegameTacticsDialog = true },
+            onExit = { viewModel.closeMiddlegameTactic() }
         )
     } else if (state.showReportScreen) {
         BackHandler { viewModel.closeReportScreen() }
@@ -473,6 +502,7 @@ fun ChessReviewScreen(
             onSaveCurrentGame = { showSaveGameDialog = true },
             onOpenOpenings = { showOpeningsDialog = true },
             onOpenPuzzles = { showPuzzlesDialog = true },
+            onOpenMiddlegameTactics = { showMiddlegameTacticsDialog = true },
             onNewBoard = { viewModel.startNewFreeBoard() },
             onJumpToStart = { viewModel.jumpToStart() },
             onJumpToEnd = { viewModel.jumpToEnd() },
@@ -493,6 +523,8 @@ fun ChessReviewScreen(
             savedGamesCount = state.savedGames.size,
             openingsCount = OpeningsLibrary.all.size,
             puzzlesCount = PuzzlesLibrary.all.size,
+            middlegameMotifsCount = MiddlegameTacticsLibrary.motifs.size,
+            middlegameTacticsCount = MiddlegameTacticsLibrary.allDrills.size,
             canSaveCurrent = state.canSaveCurrentGame,
             isCurrentSaved = state.isCurrentGameSaved,
             connectedOnlineCount = state.connectedAccounts.connectedCount
@@ -589,6 +621,16 @@ fun ChessReviewScreen(
             onSelectNextUnsolved = { viewModel.startNextUnsolvedPuzzle() },
             onSelectAnalyzePuzzle = { viewModel.analyzePuzzleInStockfish(it) },
             onDismiss = { showPuzzlesDialog = false }
+        )
+    }
+
+    if (showMiddlegameTacticsDialog) {
+        MiddlegameTacticsBrowserDialog(
+            progress = state.trainingProgress,
+            onSelectDrill = { viewModel.startMiddlegameTactic(it) },
+            onSelectDrillMotif = { viewModel.startMotifSequentialDrills(it) },
+            onSelectAnalyze = { viewModel.analyzeMiddlegameTacticInStockfish(it) },
+            onDismiss = { showMiddlegameTacticsDialog = false }
         )
     }
 

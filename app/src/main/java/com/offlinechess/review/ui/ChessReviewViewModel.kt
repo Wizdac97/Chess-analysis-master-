@@ -39,6 +39,9 @@ import com.offlinechess.review.pgn.SavedGameEntry
 import com.offlinechess.review.pgn.SavedGameSource
 import com.offlinechess.review.pgn.SavedGamesRepository
 import com.offlinechess.review.training.ChessPuzzle
+import com.offlinechess.review.training.MiddlegameTacticDrill
+import com.offlinechess.review.training.MiddlegameTacticSession
+import com.offlinechess.review.training.MiddlegameTacticsLibrary
 import com.offlinechess.review.training.OpeningFamilyGroup
 import com.offlinechess.review.training.OpeningLesson
 import com.offlinechess.review.training.OpeningTrainerSession
@@ -46,6 +49,7 @@ import com.offlinechess.review.training.OpeningsLibrary
 import com.offlinechess.review.training.PuzzleSession
 import com.offlinechess.review.training.PuzzleStatus
 import com.offlinechess.review.training.PuzzlesLibrary
+import com.offlinechess.review.training.TacticMotifGroup
 import com.offlinechess.review.training.TrainingProgress
 import com.offlinechess.review.training.TrainingProgressRepository
 import com.offlinechess.review.vision.BoardCropRegion
@@ -171,7 +175,8 @@ data class ReviewUiState(
     val onlineSyncError: String? = null,
     val trainingProgress: TrainingProgress = TrainingProgress(),
     val openingTrainerSession: OpeningTrainerSession? = null,
-    val puzzleSession: PuzzleSession? = null
+    val puzzleSession: PuzzleSession? = null,
+    val middlegameTacticSession: MiddlegameTacticSession? = null
 ) {
     val canSaveCurrentGame: Boolean
         get() = activeGameSource != SavedGameSource.ANALYSIS ||
@@ -783,6 +788,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
             it.copy(
                 openingTrainerSession = session,
                 puzzleSession = null,
+                middlegameTacticSession = null,
                 showReportScreen = false
             )
         }
@@ -1022,7 +1028,13 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
 
     fun analyzeOpeningInStockfish(opening: OpeningLesson, jumpToPly: Int? = null) {
         trainingReplyJob?.cancel()
-        _uiState.update { it.copy(openingTrainerSession = null, puzzleSession = null) }
+        _uiState.update {
+            it.copy(
+                openingTrainerSession = null,
+                puzzleSession = null,
+                middlegameTacticSession = null
+            )
+        }
         val nodes = buildMoveNodesFromSan(
             initialFen = ChessPosition.INITIAL_FEN,
             sanList = opening.moves.map { it.san }
@@ -1062,6 +1074,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
             it.copy(
                 puzzleSession = session,
                 openingTrainerSession = null,
+                middlegameTacticSession = null,
                 showReportScreen = false
             )
         }
@@ -1333,7 +1346,13 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
 
     fun analyzePuzzleInStockfish(puzzle: ChessPuzzle, playedMoves: List<ChessMove> = emptyList()) {
         trainingReplyJob?.cancel()
-        _uiState.update { it.copy(puzzleSession = null, openingTrainerSession = null) }
+        _uiState.update {
+            it.copy(
+                puzzleSession = null,
+                openingTrainerSession = null,
+                middlegameTacticSession = null
+            )
+        }
         val startPos = ChessPosition.fromFen(puzzle.fen)
         val nodes = if (playedMoves.isNotEmpty()) {
             buildMoveNodesFromMoves(puzzle.fen, playedMoves)
@@ -1350,6 +1369,354 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
                 "Result" to "*"
             ),
             initialFen = puzzle.fen,
+            mainline = nodes,
+            result = "*"
+        )
+        loadParsedGame(
+            game = parsed,
+            autoStartReview = false,
+            source = SavedGameSource.ANALYSIS,
+            savedGameId = null,
+            overrideFlipped = startPos.sideToMove == PieceColor.BLACK
+        )
+        if (nodes.isNotEmpty()) {
+            jumpToPly(nodes.size, playAudio = false)
+        }
+    }
+
+    // =========================================================================
+    // MIDDLEGAME TACTICS MOTIF TRAINER
+    // =========================================================================
+
+    fun startMiddlegameTactic(
+        drill: MiddlegameTacticDrill,
+        motifQueue: List<MiddlegameTacticDrill> = emptyList(),
+        motifQueueIndex: Int = 0
+    ) {
+        val motif = MiddlegameTacticsLibrary.motifFor(drill)
+        trainingReplyJob?.cancel()
+        stopAutoPlay()
+        stopEngineLineDemo()
+        val session = MiddlegameTacticSession(
+            motif = motif,
+            drill = drill,
+            motifQueue = motifQueue,
+            motifQueueIndex = motifQueueIndex
+        )
+        _uiState.update {
+            it.copy(
+                middlegameTacticSession = session,
+                openingTrainerSession = null,
+                puzzleSession = null,
+                showReportScreen = false
+            )
+        }
+        soundPlayer.play(ChessSoundEffect.GAME_START)
+    }
+
+    fun startMotifSequentialDrills(motif: TacticMotifGroup) {
+        val queue = motif.drills
+        if (queue.isEmpty()) return
+        startMiddlegameTactic(
+            drill = queue.first(),
+            motifQueue = queue,
+            motifQueueIndex = 0
+        )
+    }
+
+    fun closeMiddlegameTactic() {
+        trainingReplyJob?.cancel()
+        _uiState.update { it.copy(middlegameTacticSession = null) }
+    }
+
+    fun retryMiddlegameTactic() {
+        val current = _uiState.value.middlegameTacticSession ?: return
+        startMiddlegameTactic(
+            drill = current.drill,
+            motifQueue = current.motifQueue,
+            motifQueueIndex = current.motifQueueIndex
+        )
+    }
+
+    fun toggleMiddlegameTacticFlip() {
+        _uiState.update { state ->
+            val session = state.middlegameTacticSession ?: return@update state
+            state.copy(middlegameTacticSession = session.copy(isFlipped = !session.isFlipped))
+        }
+    }
+
+    fun toggleMiddlegameTacticSignals() {
+        _uiState.update { state ->
+            val session = state.middlegameTacticSession ?: return@update state
+            state.copy(
+                middlegameTacticSession = session.copy(showGuideSignals = !session.showGuideSignals)
+            )
+        }
+    }
+
+    fun requestMiddlegameTacticHint() {
+        _uiState.update { state ->
+            val session = state.middlegameTacticSession ?: return@update state
+            if (!session.isUserTurn) return@update state
+            val expectedSan = session.drill.solutionSan.getOrNull(session.stepIndex) ?: return@update state
+            val nextLevel = (session.hintLevel + 1).coerceAtMost(2)
+            val msg = if (nextLevel == 1) {
+                "Signal Hint: ${session.drill.signalHint}"
+            } else {
+                "Move Hint: play $expectedSan — follow the arrow."
+            }
+            state.copy(
+                middlegameTacticSession = session.copy(
+                    hintLevel = nextLevel,
+                    feedbackMessage = msg,
+                    status = PuzzleStatus.IN_PROGRESS
+                )
+            )
+        }
+    }
+
+    fun revealMiddlegameTacticSolution() {
+        val session = _uiState.value.middlegameTacticSession ?: return
+        if (session.status == PuzzleStatus.SOLVED || session.status == PuzzleStatus.REVEALED) return
+        trainingReplyJob?.cancel()
+        trainingReplyJob = viewModelScope.launch {
+            _uiState.update { state ->
+                val cur = state.middlegameTacticSession ?: return@update state
+                state.copy(
+                    middlegameTacticSession = cur.copy(
+                        isAutoReplying = true,
+                        hintLevel = 0,
+                        feedbackMessage = "Showing solution: ${cur.drill.solutionSan.joinToString(" ")}"
+                    )
+                )
+            }
+            var curSession = _uiState.value.middlegameTacticSession ?: return@launch
+            while (curSession.stepIndex < curSession.drill.solutionSan.size) {
+                val mv = curSession.position.sanToMove(curSession.drill.solutionSan[curSession.stepIndex]) ?: break
+                val before = curSession.position
+                val after = before.applyMove(mv)
+                soundPlayer.play(resolveSoundEffect(before, mv, after, after.evaluateGameStatus()))
+                curSession = curSession.copy(
+                    stepIndex = curSession.stepIndex + 1,
+                    position = after,
+                    lastMove = mv,
+                    playedMoves = curSession.playedMoves + mv,
+                    pendingPromotion = null
+                )
+                _uiState.update { it.copy(middlegameTacticSession = curSession) }
+                if (curSession.stepIndex < curSession.drill.solutionSan.size) {
+                    delay(520L)
+                }
+            }
+            _uiState.update { state ->
+                val latest = state.middlegameTacticSession ?: return@update state
+                state.copy(
+                    middlegameTacticSession = latest.copy(
+                        isAutoReplying = false,
+                        status = PuzzleStatus.REVEALED,
+                        feedbackMessage = "Solution revealed. ${latest.drill.takeaway}"
+                    )
+                )
+            }
+        }
+    }
+
+    fun tryMiddlegameTacticMove(fromSq: Int, toSq: Int): Boolean {
+        val session = _uiState.value.middlegameTacticSession ?: return false
+        if (!session.isUserTurn) return false
+        val matching = session.position.legalMoves().filter { it.from == fromSq && it.to == toSq }
+        if (matching.isEmpty()) {
+            soundPlayer.play(ChessSoundEffect.ILLEGAL_MOVE)
+            return false
+        }
+        if (matching.size > 1 && matching.any { it.promotion != null }) {
+            _uiState.update {
+                it.copy(middlegameTacticSession = session.copy(pendingPromotion = fromSq to toSq))
+            }
+            return true
+        }
+        return submitMiddlegameTacticMove(matching.first())
+    }
+
+    fun confirmMiddlegameTacticPromotion(pieceType: PieceType) {
+        val session = _uiState.value.middlegameTacticSession ?: return
+        val (from, to) = session.pendingPromotion ?: return
+        val move = session.position.legalMoves().firstOrNull {
+            it.from == from && it.to == to && it.promotion == pieceType
+        } ?: return
+        _uiState.update { it.copy(middlegameTacticSession = session.copy(pendingPromotion = null)) }
+        submitMiddlegameTacticMove(move)
+    }
+
+    fun cancelMiddlegameTacticPromotion() {
+        _uiState.update { state ->
+            val session = state.middlegameTacticSession ?: return@update state
+            state.copy(middlegameTacticSession = session.copy(pendingPromotion = null))
+        }
+    }
+
+    private fun submitMiddlegameTacticMove(move: ChessMove): Boolean {
+        val session = _uiState.value.middlegameTacticSession ?: return false
+        val expected = session.expectedMove ?: return false
+        val posAfterCandidate = session.position.applyMove(move)
+        val deliversInstantMate = posAfterCandidate.evaluateGameStatus() == GameStatus.CHECKMATE
+        val isExactMatch = move.from == expected.from &&
+            move.to == expected.to &&
+            move.promotion == expected.promotion
+
+        if (!isExactMatch && !deliversInstantMate) {
+            soundPlayer.play(ChessSoundEffect.ILLEGAL_MOVE)
+            val playedSan = session.position.moveToSan(move)
+            _uiState.update {
+                it.copy(
+                    middlegameTacticSession = session.copy(
+                        status = PuzzleStatus.WRONG_MOVE,
+                        mistakeCount = session.mistakeCount + 1,
+                        feedbackMessage = "$playedSan misses the ${session.motif.name} motif — try again or tap Signals / Hint."
+                    )
+                )
+            }
+            return false
+        }
+
+        val posBefore = session.position
+        val posAfter = posAfterCandidate
+        val statusAfter = posAfter.evaluateGameStatus()
+        soundPlayer.play(resolveSoundEffect(posBefore, move, posAfter, statusAfter))
+
+        val nextStep = if (deliversInstantMate) session.drill.solutionSan.size else session.stepIndex + 1
+        val solved = nextStep >= session.drill.solutionSan.size
+
+        if (solved) {
+            val nextProgress = trainingProgressRepository.markTacticDrillMastered(session.drill.id)
+            _uiState.update {
+                it.copy(
+                    trainingProgress = nextProgress,
+                    middlegameTacticSession = session.copy(
+                        stepIndex = nextStep,
+                        position = posAfter,
+                        lastMove = move,
+                        playedMoves = session.playedMoves + move,
+                        hintLevel = 0,
+                        pendingPromotion = null,
+                        isAutoReplying = false,
+                        status = PuzzleStatus.SOLVED,
+                        feedbackMessage = "Tactic mastered! ${session.drill.takeaway}"
+                    )
+                )
+            }
+            return true
+        }
+
+        val playedSan = posBefore.moveToSan(move)
+        _uiState.update {
+            it.copy(
+                middlegameTacticSession = session.copy(
+                    stepIndex = nextStep,
+                    position = posAfter,
+                    lastMove = move,
+                    playedMoves = session.playedMoves + move,
+                    hintLevel = 0,
+                    pendingPromotion = null,
+                    isAutoReplying = true,
+                    status = PuzzleStatus.IN_PROGRESS,
+                    feedbackMessage = "Sharp ($playedSan)! Opponent is responding…"
+                )
+            )
+        }
+
+        trainingReplyJob?.cancel()
+        trainingReplyJob = viewModelScope.launch {
+            delay(420L)
+            val latest = _uiState.value.middlegameTacticSession ?: return@launch
+            if (latest.stepIndex >= latest.drill.solutionSan.size) return@launch
+            val oppMove = latest.position.sanToMove(latest.drill.solutionSan[latest.stepIndex]) ?: return@launch
+            val oppBefore = latest.position
+            val oppAfter = oppBefore.applyMove(oppMove)
+            soundPlayer.play(resolveSoundEffect(oppBefore, oppMove, oppAfter, oppAfter.evaluateGameStatus()))
+            val oppSan = oppBefore.moveToSan(oppMove)
+            val afterOppStep = latest.stepIndex + 1
+            val completedAfterOpp = afterOppStep >= latest.drill.solutionSan.size
+            val finalProgress = if (completedAfterOpp) {
+                trainingProgressRepository.markTacticDrillMastered(latest.drill.id)
+            } else {
+                _uiState.value.trainingProgress
+            }
+            _uiState.update {
+                it.copy(
+                    trainingProgress = finalProgress,
+                    middlegameTacticSession = latest.copy(
+                        stepIndex = afterOppStep,
+                        position = oppAfter,
+                        lastMove = oppMove,
+                        playedMoves = latest.playedMoves + oppMove,
+                        isAutoReplying = false,
+                        status = if (completedAfterOpp) PuzzleStatus.SOLVED else PuzzleStatus.IN_PROGRESS,
+                        feedbackMessage = if (completedAfterOpp) {
+                            "Tactic mastered! ${latest.drill.takeaway}"
+                        } else {
+                            "Opponent played $oppSan — complete the ${latest.motif.name} tactic!"
+                        }
+                    )
+                )
+            }
+        }
+        return true
+    }
+
+    fun nextMiddlegameTactic() {
+        val current = _uiState.value.middlegameTacticSession ?: return
+        if (current.isMotifSequentialMode) {
+            if (current.hasNextInMotif) {
+                val nextIdx = current.motifQueueIndex + 1
+                startMiddlegameTactic(
+                    drill = current.motifQueue[nextIdx],
+                    motifQueue = current.motifQueue,
+                    motifQueueIndex = nextIdx
+                )
+            } else {
+                val motifs = MiddlegameTacticsLibrary.motifs
+                val motifIdx = motifs.indexOfFirst { it.id == current.motif.id }
+                val nextMotif = motifs[(motifIdx + 1).coerceAtLeast(0) % motifs.size]
+                startMotifSequentialDrills(nextMotif)
+            }
+            return
+        }
+        val list = MiddlegameTacticsLibrary.allDrills
+        val idx = list.indexOfFirst { it.id == current.drill.id }
+        val next = list[(idx + 1).coerceAtLeast(0) % list.size]
+        startMiddlegameTactic(next)
+    }
+
+    fun analyzeMiddlegameTacticInStockfish(
+        drill: MiddlegameTacticDrill,
+        playedMoves: List<ChessMove> = emptyList()
+    ) {
+        trainingReplyJob?.cancel()
+        _uiState.update {
+            it.copy(
+                middlegameTacticSession = null,
+                puzzleSession = null,
+                openingTrainerSession = null
+            )
+        }
+        val motifName = MiddlegameTacticsLibrary.motifFor(drill).name
+        val startPos = ChessPosition.fromFen(drill.fen)
+        val nodes = if (playedMoves.isNotEmpty()) {
+            buildMoveNodesFromMoves(drill.fen, playedMoves)
+        } else {
+            emptyList()
+        }
+        val parsed = ParsedPgnGame(
+            tags = mapOf(
+                "Event" to "$motifName: ${drill.title}",
+                "White" to "White",
+                "Black" to "Black",
+                "FEN" to drill.fen,
+                "SetUp" to "1",
+                "Result" to "*"
+            ),
+            initialFen = drill.fen,
             mainline = nodes,
             result = "*"
         )

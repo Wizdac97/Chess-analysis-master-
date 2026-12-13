@@ -688,7 +688,7 @@ fun PuzzleSolverScreen(
 }
 
 @Composable
-private fun TrainingTopBar(
+internal fun TrainingTopBar(
     title: String,
     subtitle: String,
     badgeText: String,

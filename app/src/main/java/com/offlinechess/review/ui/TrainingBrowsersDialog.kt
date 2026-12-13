@@ -1069,7 +1069,7 @@ private fun PuzzleListCard(
 }
 
 @Composable
-private fun EmptyFilterCard(
+internal fun EmptyFilterCard(
     message: String,
     onClear: () -> Unit
 ) {

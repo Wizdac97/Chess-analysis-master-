@@ -125,8 +125,49 @@ data class ChessPuzzle(
         get() = PuzzleEloTier.forElo(elo)
 }
 
+enum class TacticCategory(val label: String) {
+    DIRECT_ATTACKS("Direct Attacks"),
+    DISRUPTING_DEFENDERS("Defenders"),
+    GEOMETRY_TEMPO("Geometry & Tempo"),
+    KING_ATTACKS("King Attacks")
+}
+
+enum class TacticDifficulty(val label: String) {
+    CLUB("Club"),
+    ADVANCED("Advanced"),
+    MASTER("Master")
+}
+
+data class MiddlegameTacticDrill(
+    val id: String,
+    val motifId: String,
+    val title: String,
+    val difficulty: TacticDifficulty,
+    val fen: String,
+    val solutionSan: List<String>,
+    val signalHint: String,
+    val takeaway: String
+) {
+    val sideToMove: PieceColor
+        get() = if (fen.split(' ').getOrNull(1) == "b") PieceColor.BLACK else PieceColor.WHITE
+}
+
+data class TacticMotifGroup(
+    val id: String,
+    val name: String,
+    val category: TacticCategory,
+    val tagline: String,
+    val guideOverview: String,
+    val recognitionSignals: List<String>,
+    val drills: List<MiddlegameTacticDrill>
+) {
+    fun masteredCount(masteredIds: Set<String>): Int =
+        drills.count { it.id in masteredIds }
+}
+
 data class TrainingProgress(
     val masteredOpeningIds: Set<String> = emptySet(),
+    val masteredTacticDrillIds: Set<String> = emptySet(),
     val solvedPuzzleIds: Set<String> = emptySet(),
     val currentPuzzleStreak: Int = 0,
     val bestPuzzleStreak: Int = 0,

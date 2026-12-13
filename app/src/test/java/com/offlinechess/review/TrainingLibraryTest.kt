@@ -2,11 +2,13 @@ package com.offlinechess.review
 
 import com.offlinechess.review.chess.ChessPosition
 import com.offlinechess.review.chess.GameStatus
+import com.offlinechess.review.training.MiddlegameTacticsLibrary
 import com.offlinechess.review.training.OpeningLineType
 import com.offlinechess.review.training.OpeningsLibrary
 import com.offlinechess.review.training.PuzzleEloTier
 import com.offlinechess.review.training.PuzzleTheme
 import com.offlinechess.review.training.PuzzlesLibrary
+import com.offlinechess.review.training.TacticCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -120,5 +122,82 @@ class TrainingLibraryTest {
             }
         }
         assertTrue("Puzzle validation errors (${errors.size}):\n${errors.joinToString("\n")}", errors.isEmpty())
+    }
+
+    @Test
+    fun allMiddlegameTacticsCoverAll16MotifsWithSignalsAnd100PercentLegalMoves() {
+        val motifs = MiddlegameTacticsLibrary.motifs
+        val drills = MiddlegameTacticsLibrary.allDrills
+
+        assertEquals("Expected 16 middlegame tactical motifs, found ${motifs.size}", 16, motifs.size)
+        assertTrue("Expected at least 64 middlegame tactic drills, found ${drills.size}", drills.size >= 64)
+        assertEquals("Duplicate motif IDs found", motifs.size, motifs.map { it.id }.toSet().size)
+        assertEquals("Duplicate drill IDs found", drills.size, drills.map { it.id }.toSet().size)
+
+        for (category in TacticCategory.values()) {
+            val count = motifs.count { it.category == category }
+            assertTrue("Expected at least 4 motifs in ${category.label}, found $count", count >= 4)
+        }
+
+        val errors = mutableListOf<String>()
+        for (motif in motifs) {
+            if (motif.guideOverview.isBlank()) {
+                errors += "Motif ${motif.id} has blank guideOverview"
+            }
+            if (motif.recognitionSignals.size < 3 || motif.recognitionSignals.any { it.isBlank() }) {
+                errors += "Motif ${motif.id} must have at least 3 non-blank recognitionSignals"
+            }
+            if (motif.drills.size < 4) {
+                errors += "Motif ${motif.id} has fewer than 4 drills (${motif.drills.size})"
+            }
+            for (drill in motif.drills) {
+                if (drill.motifId != motif.id) {
+                    errors += "Drill ${drill.id} motifId='${drill.motifId}' != '${motif.id}'"
+                }
+                if (drill.signalHint.isBlank() || drill.takeaway.isBlank()) {
+                    errors += "Drill ${drill.id} must have non-blank signalHint and takeaway"
+                }
+                if (drill.solutionSan.isEmpty() || drill.solutionSan.size % 2 != 1) {
+                    errors += "Drill ${drill.id}: must have odd number of solution plies (${drill.solutionSan.size})"
+                    continue
+                }
+                var pos = try {
+                    ChessPosition.fromFen(drill.fen)
+                } catch (e: Exception) {
+                    errors += "Drill ${drill.id}: invalid FEN (${drill.fen}) - ${e.message}"
+                    continue
+                }
+                if (pos.isInCheck(pos.sideToMove.opposite())) {
+                    errors += "Drill ${drill.id}: opponent king already in check at start (FEN=${drill.fen})"
+                    continue
+                }
+                var failed = false
+                for ((idx, san) in drill.solutionSan.withIndex()) {
+                    val mv = pos.sanToMove(san)
+                    if (mv == null) {
+                        errors += "Drill ${drill.id} (${drill.title}): illegal move '$san' at step ${idx + 1} (pos=${pos.toFen()})"
+                        failed = true
+                        break
+                    }
+                    val canonical = pos.moveToSan(mv)
+                    pos = pos.applyMove(mv)
+                    if (san.endsWith("+") && !canonical.endsWith("+") && !canonical.endsWith("#")) {
+                        errors += "Drill ${drill.id}: move '$san' at step ${idx + 1} did not give check (canonical='$canonical')"
+                    }
+                    if (san.endsWith("#") && pos.evaluateGameStatus() != GameStatus.CHECKMATE) {
+                        errors += "Drill ${drill.id} (${drill.title}): expected CHECKMATE after '$san' at step ${idx + 1}, got ${pos.evaluateGameStatus()} (pos=${pos.toFen()})"
+                    }
+                }
+                if (!failed && drill.solutionSan.last().endsWith("#")) {
+                    if (pos.evaluateGameStatus() != GameStatus.CHECKMATE) {
+                        errors += "Drill ${drill.id}: final position is not CHECKMATE"
+                    }
+                }
+            }
+        }
+        assertTrue(
+            "Middlegame tactics validation errors (${errors.size}):\n${errors.joinToString("\n")}",
+            errors.isEmpty()
+        )
     }
 }

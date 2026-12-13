@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -249,6 +250,7 @@ fun GamesMenuDialog(
     onSaveCurrentGame: () -> Unit,
     onOpenOpenings: () -> Unit,
     onOpenPuzzles: () -> Unit,
+    onOpenMiddlegameTactics: () -> Unit,
     onNewBoard: () -> Unit,
     onJumpToStart: () -> Unit,
     onJumpToEnd: () -> Unit,
@@ -261,6 +263,8 @@ fun GamesMenuDialog(
     savedGamesCount: Int,
     openingsCount: Int,
     puzzlesCount: Int,
+    middlegameMotifsCount: Int,
+    middlegameTacticsCount: Int,
     canSaveCurrent: Boolean,
     isCurrentSaved: Boolean,
     connectedOnlineCount: Int = 0
@@ -473,6 +477,44 @@ fun GamesMenuDialog(
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
+                        }
+                    }
+                }
+                TactileBevelButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenMiddlegameTactics()
+                    },
+                    isPrimary = false,
+                    height = 44.dp,
+                    bevelDepth = 2.dp,
+                    borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderGold),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("menu_middlegame_tactics_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Middlegame Tactics",
+                            color = ChessDesignTokens.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Surface(
+                            color = ChessDesignTokens.AccentGreen.copy(alpha = 0.22f),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = "$middlegameMotifsCount Motifs • $middlegameTacticsCount",
+                                color = ChessDesignTokens.AccentGreenHighlight,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
+                                style = ChessDesignTokens.TabularStyle,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
                         }
                     }
                 }

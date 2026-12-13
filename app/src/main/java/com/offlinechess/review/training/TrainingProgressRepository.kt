@@ -16,12 +16,14 @@ class TrainingProgressRepository(context: Context) {
 
     fun load(): TrainingProgress {
         val mastered = prefs.getStringSet(KEY_MASTERED_OPENINGS, emptySet())?.toSet() ?: emptySet()
+        val masteredTactics = prefs.getStringSet(KEY_MASTERED_TACTICS, emptySet())?.toSet() ?: emptySet()
         val solved = prefs.getStringSet(KEY_SOLVED_PUZZLES, emptySet())?.toSet() ?: emptySet()
         val streak = prefs.getInt(KEY_CURRENT_STREAK, 0).coerceAtLeast(0)
         val bestStreak = prefs.getInt(KEY_BEST_STREAK, 0).coerceAtLeast(streak)
         val elo = prefs.getInt(KEY_USER_PUZZLE_ELO, DEFAULT_ELO).coerceIn(400, 2800)
         return TrainingProgress(
             masteredOpeningIds = mastered,
+            masteredTacticDrillIds = masteredTactics,
             solvedPuzzleIds = solved,
             currentPuzzleStreak = streak,
             bestPuzzleStreak = bestStreak,
@@ -34,6 +36,13 @@ class TrainingProgressRepository(context: Context) {
         val updated = current.masteredOpeningIds + openingId
         prefs.edit().putStringSet(KEY_MASTERED_OPENINGS, updated).apply()
         return current.copy(masteredOpeningIds = updated)
+    }
+
+    fun markTacticDrillMastered(drillId: String): TrainingProgress {
+        val current = load()
+        val updated = current.masteredTacticDrillIds + drillId
+        prefs.edit().putStringSet(KEY_MASTERED_TACTICS, updated).apply()
+        return current.copy(masteredTacticDrillIds = updated)
     }
 
     fun recordPuzzleSolved(
@@ -98,6 +107,7 @@ class TrainingProgressRepository(context: Context) {
     companion object {
         private const val PREFS_NAME = "brilliant_training_progress_v1"
         private const val KEY_MASTERED_OPENINGS = "mastered_openings"
+        private const val KEY_MASTERED_TACTICS = "mastered_tactic_drills"
         private const val KEY_SOLVED_PUZZLES = "solved_puzzles"
         private const val KEY_CURRENT_STREAK = "current_puzzle_streak"
         private const val KEY_BEST_STREAK = "best_puzzle_streak"
