@@ -3,6 +3,7 @@ package com.offlinechess.review.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,16 +13,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,9 +78,18 @@ fun OpeningTrainerScreen(
             .navigationBarsPadding()
     ) {
         // 1. Top Navigation & Opening Metadata Header
+        val subtitleText = buildString {
+            session.familyProgressLabel?.let {
+                append(it)
+                append(" • ")
+            }
+            append(session.opening.eco)
+            append(" • ")
+            append(session.opening.variation)
+        }
         TrainingTopBar(
-            title = session.opening.name,
-            subtitle = "${session.opening.eco} • ${session.opening.variation}",
+            title = session.familyName ?: session.opening.name,
+            subtitle = subtitleText,
             badgeText = if (session.isCompleted || isMastered) "Mastered ✓" else "${session.currentPly}/${session.totalPlies}",
             badgeColor = if (session.isCompleted || isMastered) ChessDesignTokens.AccentGreenHighlight else ChessDesignTokens.AccentGoldHighlight,
             onBack = onExit,
@@ -93,7 +107,7 @@ fun OpeningTrainerScreen(
                 .height(3.dp)
         )
 
-        // 2. Coach Tip & Live Feedback Banner
+        // 2. Coach Tip, Line Type & Post-Line Strategic Plans Banner
         val bannerBorder = when {
             session.isCompleted -> ChessDesignTokens.AccentGreen
             session.isWrongFeedback -> ChessDesignTokens.StatusEndRed
@@ -101,6 +115,8 @@ fun OpeningTrainerScreen(
             else -> ChessDesignTokens.BorderSubtle
         }
         val bannerHeader = when {
+            session.isCompleted && session.isFamilyMode ->
+                "Line ${session.familyQueueIndex + 1}/${session.familyQueue.size} Mastered!"
             session.isCompleted -> "Opening Line Mastered!"
             session.isWrongFeedback -> "Not the Book Move"
             session.isAutoReplying -> "Opponent Playing Book Reply…"
@@ -112,6 +128,7 @@ fun OpeningTrainerScreen(
             session.isWrongFeedback -> Color(0xFFFF7A70)
             else -> ChessDesignTokens.AccentGoldHighlight
         }
+        val typeColor = lineTypeColor(session.opening.lineType)
 
         Surface(
             color = ChessDesignTokens.SurfaceElevated,
@@ -122,12 +139,16 @@ fun OpeningTrainerScreen(
                 .border(1.dp, bannerBorder, ChessDesignTokens.CardShape)
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                    .heightIn(max = if (session.isCompleted) 168.dp else 96.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Box(
                         modifier = Modifier
@@ -142,17 +163,74 @@ fun OpeningTrainerScreen(
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.5.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    Surface(
+                        color = typeColor.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = session.opening.lineType.label,
+                            color = typeColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.5.sp,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
                 Text(
                     text = session.feedbackMessage,
                     color = ChessDesignTokens.TextPrimary,
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
-                    maxLines = 3,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = if (session.isCompleted) 2 else 3,
                     overflow = TextOverflow.Ellipsis
                 )
+
+                // Key Strategic Plans shown after completing the opening line
+                if (session.isCompleted && session.opening.strategicPlans.isNotEmpty()) {
+                    Surface(
+                        color = ChessDesignTokens.SurfaceRecessed,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ChessDesignTokens.BorderGold.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                            .testTag("opening_strategic_plans_card")
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "KEY STRATEGIC PLANS AFTER THIS LINE",
+                                color = ChessDesignTokens.AccentGoldHighlight,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                                letterSpacing = 0.6.sp
+                            )
+                            session.opening.strategicPlans.forEach { plan ->
+                                Row(
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "•",
+                                        color = ChessDesignTokens.AccentGreenHighlight,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
+                                    )
+                                    Text(
+                                        text = plan,
+                                        color = ChessDesignTokens.TextSecondary,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 15.5.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -185,7 +263,7 @@ fun OpeningTrainerScreen(
             )
         }
 
-        // 4. Played Moves Preview Strip
+        // 4. Horizontally Scrollable Played Moves Strip (supports deep 20–24 ply mainlines)
         val playedLine = buildString {
             session.opening.moves.take(session.currentPly).forEachIndexed { idx, ply ->
                 if (idx % 2 == 0) {
@@ -196,7 +274,12 @@ fun OpeningTrainerScreen(
                 }
                 append(ply.san)
             }
-        }.ifBlank { "Play move 1 to begin the ${session.opening.name}." }
+        }.ifBlank { "Play move 1 to begin ${session.opening.variation}." }
+
+        val moveStripScroll = rememberScrollState()
+        LaunchedEffect(session.currentPly, session.opening.id) {
+            moveStripScroll.animateScrollTo(moveStripScroll.maxValue)
+        }
 
         Surface(
             color = ChessDesignTokens.SurfaceRecessed,
@@ -206,15 +289,21 @@ fun OpeningTrainerScreen(
                 .padding(horizontal = 10.dp, vertical = 6.dp)
                 .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.ButtonShape)
         ) {
-            Text(
-                text = playedLine,
-                color = ChessDesignTokens.TextSecondary,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(moveStripScroll)
+                    .padding(horizontal = 10.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = playedLine,
+                    color = ChessDesignTokens.TextSecondary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp,
+                    maxLines = 1
+                )
+            }
         }
 
         // 5. Bottom Control Dock (Hint, Step, Reset, Analyze, Next)
@@ -304,6 +393,12 @@ fun OpeningTrainerScreen(
                         fontSize = 12.5.sp
                     )
                 }
+                val nextLabel = when {
+                    session.isFamilyMode && session.hasNextInFamily ->
+                        "Next (${session.familyQueueIndex + 2}/${session.familyQueue.size}) ›"
+                    session.isFamilyMode -> "Next Family ›"
+                    else -> "Next Line ›"
+                }
                 TactileBevelButton(
                     onClick = onNextOpening,
                     isPrimary = session.isCompleted,
@@ -311,14 +406,16 @@ fun OpeningTrainerScreen(
                     bevelDepth = if (session.isCompleted) 3.dp else 2.dp,
                     borderStroke = if (session.isCompleted) null else BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
                     modifier = Modifier
-                        .weight(0.85f)
+                        .weight(0.95f)
                         .testTag("opening_next_button")
                 ) {
                     Text(
-                        text = "Next Line ›",
+                        text = nextLabel,
                         color = if (session.isCompleted) ChessDesignTokens.TextWhite else ChessDesignTokens.TextPrimary,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.5.sp
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

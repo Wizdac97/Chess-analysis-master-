@@ -17,6 +17,12 @@ enum class OpeningDifficulty(val label: String) {
     ADVANCED("Master")
 }
 
+enum class OpeningLineType(val label: String) {
+    MAINLINE("Mainline"),
+    SIDELINE("Sideline"),
+    TRAP("Trap / Gambit")
+}
+
 data class OpeningPly(
     val san: String,
     val tip: String
@@ -24,17 +30,26 @@ data class OpeningPly(
 
 data class OpeningLesson(
     val id: String,
+    val familyId: String,
     val eco: String,
     val name: String,
     val variation: String,
     val category: OpeningCategory,
     val side: PieceColor,
     val difficulty: OpeningDifficulty,
+    val lineType: OpeningLineType = OpeningLineType.MAINLINE,
     val summary: String,
-    val moves: List<OpeningPly>
+    val moves: List<OpeningPly>,
+    val strategicPlans: List<String> = emptyList()
 ) {
     val fullTitle: String
         get() = if (variation.isBlank()) name else "$name: $variation"
+
+    val fullMoveCount: Int
+        get() = (moves.size + 1) / 2
+
+    val depthLabel: String
+        get() = "$fullMoveCount moves • ${moves.size} ply"
 
     val previewLine: String
         get() = buildString {
@@ -48,6 +63,21 @@ data class OpeningLesson(
                 append(ply.san)
             }
         }
+}
+
+data class OpeningFamilyGroup(
+    val id: String,
+    val name: String,
+    val ecoRange: String,
+    val category: OpeningCategory,
+    val tagline: String,
+    val variations: List<OpeningLesson>
+) {
+    val sides: Set<PieceColor>
+        get() = variations.map { it.side }.toSet()
+
+    fun masteredCount(masteredIds: Set<String>): Int =
+        variations.count { it.id in masteredIds }
 }
 
 enum class PuzzleEloTier(

@@ -39,6 +39,7 @@ import com.offlinechess.review.pgn.SavedGameEntry
 import com.offlinechess.review.pgn.SavedGameSource
 import com.offlinechess.review.pgn.SavedGamesRepository
 import com.offlinechess.review.training.ChessPuzzle
+import com.offlinechess.review.training.OpeningFamilyGroup
 import com.offlinechess.review.training.OpeningLesson
 import com.offlinechess.review.training.OpeningTrainerSession
 import com.offlinechess.review.training.OpeningsLibrary
@@ -763,11 +764,21 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     // INTERACTIVE OPENINGS TRAINER & ELO PUZZLE SOLVER
     // =========================================================================
 
-    fun startOpeningTrainer(opening: OpeningLesson) {
+    fun startOpeningTrainer(
+        opening: OpeningLesson,
+        familyName: String? = null,
+        familyQueue: List<OpeningLesson> = emptyList(),
+        familyQueueIndex: Int = 0
+    ) {
         trainingReplyJob?.cancel()
         stopAutoPlay()
         stopEngineLineDemo()
-        val session = OpeningTrainerSession(opening = opening)
+        val session = OpeningTrainerSession(
+            opening = opening,
+            familyName = familyName,
+            familyQueue = familyQueue,
+            familyQueueIndex = familyQueueIndex
+        )
         _uiState.update {
             it.copy(
                 openingTrainerSession = session,
@@ -779,6 +790,17 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         scheduleOpeningOpponentReplyIfNeeded()
     }
 
+    fun startOpeningFamilyTrainer(family: OpeningFamilyGroup) {
+        val queue = family.variations
+        if (queue.isEmpty()) return
+        startOpeningTrainer(
+            opening = queue.first(),
+            familyName = family.name,
+            familyQueue = queue,
+            familyQueueIndex = 0
+        )
+    }
+
     fun closeOpeningTrainer() {
         trainingReplyJob?.cancel()
         _uiState.update { it.copy(openingTrainerSession = null) }
@@ -786,7 +808,12 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
 
     fun restartOpeningTrainer() {
         val current = _uiState.value.openingTrainerSession ?: return
-        startOpeningTrainer(current.opening)
+        startOpeningTrainer(
+            opening = current.opening,
+            familyName = current.familyName,
+            familyQueue = current.familyQueue,
+            familyQueueIndex = current.familyQueueIndex
+        )
     }
 
     fun toggleOpeningFlip() {
@@ -970,6 +997,23 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
 
     fun nextOpeningInTrainer() {
         val current = _uiState.value.openingTrainerSession ?: return
+        if (current.isFamilyMode) {
+            if (current.hasNextInFamily) {
+                val nextIdx = current.familyQueueIndex + 1
+                startOpeningTrainer(
+                    opening = current.familyQueue[nextIdx],
+                    familyName = current.familyName,
+                    familyQueue = current.familyQueue,
+                    familyQueueIndex = nextIdx
+                )
+            } else {
+                val families = OpeningsLibrary.families
+                val famIdx = families.indexOfFirst { it.id == current.opening.familyId }
+                val nextFamily = families[(famIdx + 1).coerceAtLeast(0) % families.size]
+                startOpeningFamilyTrainer(nextFamily)
+            }
+            return
+        }
         val list = OpeningsLibrary.all
         val idx = list.indexOfFirst { it.id == current.opening.id }
         val next = list[(idx + 1) % list.size]

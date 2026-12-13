@@ -1,0 +1,633 @@
+package com.offlinechess.review.training
+
+import com.offlinechess.review.chess.PieceColor
+
+internal object OpeningsDataClosedGames {
+
+    private fun p(san: String, tip: String) = OpeningPly(san, tip)
+
+    val families: List<OpeningFamilyGroup> = listOf(
+        // 8. QUEEN'S GAMBIT DECLINED
+        OpeningFamilyGroup(
+            id = "fam_qgd",
+            name = "Queen's Gambit Declined",
+            ecoRange = "D30–D69",
+            category = OpeningCategory.CLOSED_1D4,
+            tagline = "Classical central strategy, Carlsbad minority attacks, and timeless grandmaster structure.",
+            variations = listOf(
+                OpeningLesson(
+                    id = "op_qgd_orthodox",
+                    familyId = "fam_qgd",
+                    eco = "D63",
+                    name = "Queen's Gambit Declined",
+                    variation = "Orthodox Classical Mainline",
+                    category = OpeningCategory.CLOSED_1D4,
+                    side = PieceColor.WHITE,
+                    difficulty = OpeningDifficulty.INTERMEDIATE,
+                    lineType = OpeningLineType.MAINLINE,
+                    summary = "The classical pillar of 1.d4: pressure Black's center with Bg5 and Rc1 while fighting for the e4 break.",
+                    moves = listOf(
+                        p("d4", "Claim central space immediately."),
+                        p("d5", "Black mirrors the center."),
+                        p("c4", "Offer the flank pawn to deflect Black's d5 anchor."),
+                        p("e6", "Black declines and fortifies d5 solidly."),
+                        p("Nc3", "Increase pressure on d5 and control e4."),
+                        p("Nf6", "Black develops naturally."),
+                        p("Bg5", "Pin the f6 knight to challenge Black's hold on d5."),
+                        p("Be7", "Black breaks the pin calmly."),
+                        p("e3", "Support d4 and open the f1 bishop's path."),
+                        p("O-O", "Black castles to safety."),
+                        p("Nf3", "Develop smoothly toward the center."),
+                        p("Nbd7", "Classical Orthodox development—protecting f6 and preparing ...c6."),
+                        p("Rc1", "Place the rook opposite Black's c-file and delay Bd3."),
+                        p("c6", "Black bolsters d5 solidly."),
+                        p("Bd3", "Develop to the attacking diagonal aiming at h7."),
+                        p("dxc4", "Black captures to win a tempo on the bishop."),
+                        p("Bxc4", "Recapture actively on the a2–g8 diagonal."),
+                        p("Nd5", "Capablanca's freeing maneuver seeking trades."),
+                        p("Bxe7", "Exchange dark-squared bishops cleanly."),
+                        p("Qxe7", "Black recaptures and prepares ...e5."),
+                        p("O-O", "Castle swiftly to unite rooks."),
+                        p("Nxc3", "Black trades on c3 before pushing ...e5.")
+                    ),
+                    strategicPlans = listOf(
+                        "Recapture Rxc3 and meet ...e5 with active central pieces (Qc2, Bb3, Rfc1).",
+                        "Use the half-open c-file and central space advantage to squeeze Black's c8 bishop.",
+                        "Prevent Black from freeing cleanly with ...c5 by keeping pressure along the d- and c-files."
+                    )
+                ),
+                OpeningLesson(
+                    id = "op_qgd_exchange",
+                    familyId = "fam_qgd",
+                    eco = "D35",
+                    name = "Queen's Gambit Declined",
+                    variation = "Exchange Carlsbad Minority Attack",
+                    category = OpeningCategory.CLOSED_1D4,
+                    side = PieceColor.WHITE,
+                    difficulty = OpeningDifficulty.INTERMEDIATE,
+                    lineType = OpeningLineType.MAINLINE,
+                    summary = "Clarify the pawn center early to launch either the classic b4–b5 minority attack or an aggressive f3+e4 center.",
+                    moves = listOf(
+                        p("d4", "Control the center."),
+                        p("d5", "Black replies symmetrically."),
+                        p("c4", "Challenge d5."),
+                        p("e6", "Black declines."),
+                        p("Nc3", "Develop and hit d5."),
+                        p("Nf6", "Black defends d5."),
+                        p("cxd5", "Fix the famous Carlsbad pawn structure early!"),
+                        p("exd5", "Black frees the c8 bishop but creates a permanent asymmetry."),
+                        p("Bg5", "Pin the f6 defender."),
+                        p("c6", "Black fortifies d5."),
+                        p("e3", "Support d4 and clear the f1 bishop."),
+                        p("Be7", "Black breaks the pin."),
+                        p("Bd3", "Aim at h7 and control e4."),
+                        p("Nbd7", "Black prepares ...O-O and ...Re8–Nf8."),
+                        p("Qc2", "Stop ...Bf5 and keep Nge2+f3+e4 flexible!"),
+                        p("O-O", "Black castles kingside."),
+                        p("Nge2", "Develop flexibly without blocking f3."),
+                        p("Re8", "Black clears f8 for the defensive knight."),
+                        p("O-O", "Castle safely with two powerful plans ready."),
+                        p("Nf8", "Black anchors h7 and prepares ...Ng6 or ...Ne4.")
+                    ),
+                    strategicPlans = listOf(
+                        "Choose between the queenside Minority Attack (Rab1, b4–b5 to create a backward c6 pawn) or the central f3+e4 storm.",
+                        "Keep the light-squared bishop on d3 to discourage Black's ...Bf5.",
+                        "Avoid trading off your dark-squared bishop cheaply unless it damages Black's king cover."
+                    )
+                ),
+                OpeningLesson(
+                    id = "op_qgd_ragozin",
+                    familyId = "fam_qgd",
+                    eco = "D38",
+                    name = "Queen's Gambit Declined",
+                    variation = "Ragozin Defense",
+                    category = OpeningCategory.CLOSED_1D4,
+                    side = PieceColor.BLACK,
+                    difficulty = OpeningDifficulty.ADVANCED,
+                    lineType = OpeningLineType.SIDELINE,
+                    summary = "Active modern hybrid of QGD and Nimzo-Indian: pin with ...Bb4 and strike immediately with ...c5.",
+                    moves = listOf(
+                        p("d4", "White opens with the d-pawn."),
+                        p("d5", "Claim central space."),
+                        p("c4", "White offers the Queen's Gambit."),
+                        p("e6", "Support d5."),
+                        p("Nf3", "White develops."),
+                        p("Nf6", "Develop naturally."),
+                        p("Nc3", "White pressures d5."),
+                        p("Bb4", "The Ragozin! Pin c3 actively and fight for e4."),
+                        p("Bg5", "White counter-pins f6."),
+                        p("h6", "Put the question to the bishop immediately."),
+                        p("Bxf6", "White concedes the bishop pair to avoid losing time."),
+                        p("Qxf6", "Recapture actively, eyeing d4 and c3."),
+                        p("e3", "White bolsters the center."),
+                        p("O-O", "Castle swiftly."),
+                        p("Rc1", "White defends c3 and eyes the c-file."),
+                        p("dxc4", "Surrender the center to prepare the freeing ...c5 break!"),
+                        p("Bxc4", "White recaptures."),
+                        p("c5", "Strike the center right away to unleash the bishop pair!"),
+                        p("O-O", "White castles safely."),
+                        p("cxd4", "Open lines for both bishops and rooks.")
+                    ),
+                    strategicPlans = listOf(
+                        "Finish development with ...Nc6, ...Rd8, and ...Bd7–e8 so your bishop pair rules the open board.",
+                        "Use ...e5 or ...b6–Bb7 to turn the open diagonals against White's kingside.",
+                        "Keep pieces active—your bishop pair shines in both middlegames and endgames."
+                    )
+                ),
+                OpeningLesson(
+                    id = "op_qgd_elephant_trap",
+                    familyId = "fam_qgd",
+                    eco = "D51",
+                    name = "Queen's Gambit Declined",
+                    variation = "Elephant Trap",
+                    category = OpeningCategory.GAMBIT,
+                    side = PieceColor.BLACK,
+                    difficulty = OpeningDifficulty.BEGINNER,
+                    lineType = OpeningLineType.TRAP,
+                    summary = "Iconic tactical trap punishing greedy White players who grab the 'free' d5 pawn after 4...Nbd7.",
+                    moves = listOf(
+                        p("d4", "White opens centrally."),
+                        p("d5", "Claim central space."),
+                        p("c4", "White plays the Queen's Gambit."),
+                        p("e6", "Decline solidly."),
+                        p("Nc3", "White adds pressure to d5."),
+                        p("Nf6", "Defend d5."),
+                        p("Bg5", "White pins the knight."),
+                        p("Nbd7", "Set the famous Elephant Trap—d5 looks hanging, but it's poisoned!"),
+                        p("cxd5", "White falls for the bait!"),
+                        p("exd5", "Recapture calmly, daring White to take Nxd5."),
+                        p("Nxd5", "White thinks the f6 knight is pinned and grabs the pawn!"),
+                        p("Nxd5", "Spring the trap! Sacrifice the queen on d8!"),
+                        p("Bxd8", "White eagerly takes the 'free' queen."),
+                        p("Bb4+", "Check! White's ONLY legal block is Qd2!"),
+                        p("Qd2", "White must interpose the queen."),
+                        p("Bxd2+", "Win White's queen back with check—then Kxd2 Kxd8 leaves Black a full piece ahead!")
+                    ),
+                    strategicPlans = listOf(
+                        "Recapture ...Kxd8 after Kxd2—you emerge a clean extra knight ahead with zero weaknesses.",
+                        "Develop ...Re8, ...Nf6, and ...Be6 to bring all remaining pieces into the endgame.",
+                        "Trade rooks cleanly to convert your extra minor piece without counterplay."
+                    )
+                )
+            )
+        ),
+
+        // 9. QUEEN'S GAMBIT ACCEPTED & SLAV
+        OpeningFamilyGroup(
+            id = "fam_qga_slav",
+            name = "Queen's Gambit Accepted & Slav",
+            ecoRange = "D10–D29",
+            category = OpeningCategory.CLOSED_1D4,
+            tagline = "Active piece play and rock-solid c6–d5 counterattacks against 1.d4 c4.",
+            variations = listOf(
+                OpeningLesson(
+                    id = "op_qga_main",
+                    familyId = "fam_qga_slav",
+                    eco = "D27",
+                    name = "Queen's Gambit Accepted",
+                    variation = "Classical Mainline",
+                    category = OpeningCategory.CLOSED_1D4,
+                    side = PieceColor.WHITE,
+                    difficulty = OpeningDifficulty.INTERMEDIATE,
+                    lineType = OpeningLineType.MAINLINE,
+                    summary = "Regain the c4 pawn cleanly with tempo and steer into an open, active central battle.",
+                    moves = listOf(
+                        p("d4", "Claim central space."),
+                        p("d5", "Black mirrors."),
+                        p("c4", "Challenge d5."),
+                        p("dxc4", "Black accepts the Queen's Gambit."),
+                        p("Nf3", "Prevent ...e5 and prepare to win c4 back easily."),
+                        p("Nf6", "Black develops toward the center."),
+                        p("e3", "Unleash the f1 bishop onto c4."),
+                        p("e6", "Black opens the f8 bishop."),
+                        p("Bxc4", "Regain the pawn with active development."),
+                        p("c5", "Black strikes the center immediately."),
+                        p("O-O", "Castle quickly."),
+                        p("a6", "Black prepares ...b5 and ...Bb7."),
+                        p("Qe2", "Clear d1 for the rook and support e4."),
+                        p("b5", "Black kicks the bishop and gains queenside space."),
+                        p("Bb3", "Retreat cleanly along the a2–g8 diagonal."),
+                        p("Bb7", "Black places the bishop on the long diagonal."),
+                        p("Rd1", "X-ray Black's queen along the d-file!"),
+                        p("Nbd7", "Black completes development solidly."),
+                        p("Nc3", "Prepare e4 and d5 breaks."),
+                        p("Qc7", "Black steps off the d-file into a rich middlegame.")
+                    ),
+                    strategicPlans = listOf(
+                        "Push e4 or d5 to blast open the center before Black finishes castling.",
+                        "Use the rook on d1 and bishop on b3 to keep constant tactical pressure on d5 and e6.",
+                        "Advance a4 at the right time to undermine Black's expanded queenside pawns."
+                    )
+                ),
+                OpeningLesson(
+                    id = "op_slav_defense",
+                    familyId = "fam_qga_slav",
+                    eco = "D19",
+                    name = "Slav Defense",
+                    variation = "Classical 5...Bf5 Mainline",
+                    category = OpeningCategory.CLOSED_1D4,
+                    side = PieceColor.BLACK,
+                    difficulty = OpeningDifficulty.INTERMEDIATE,
+                    lineType = OpeningLineType.MAINLINE,
+                    summary = "Support d5 with ...c6 so the light-squared bishop escapes to f5—one of chess's sturdiest championship defenses.",
+                    moves = listOf(
+                        p("d4", "White opens centrally."),
+                        p("d5", "Claim equal space."),
+                        p("c4", "White offers the Queen's Gambit."),
+                        p("c6", "Fortify d5 while keeping the c8 bishop's diagonal wide open!"),
+                        p("Nf3", "White develops."),
+                        p("Nf6", "Develop and guard e4."),
+                        p("Nc3", "White adds pressure to d5."),
+                        p("dxc4", "Take before playing ...Bf5 so Qb3 isn't annoying."),
+                        p("a4", "White stops ...b5 from clinging to the extra pawn."),
+                        p("Bf5", "Get the prized light-squared bishop outside the pawn chain!"),
+                        p("e3", "White prepares to recapture c4."),
+                        p("e6", "Cement the center and open the f8 bishop."),
+                        p("Bxc4", "White regains the pawn."),
+                        p("Bb4", "Pin c3 and prepare swift castling."),
+                        p("O-O", "White castles."),
+                        p("O-O", "Castle safely to connect rooks."),
+                        p("Qe2", "White prepares the central e4 advance."),
+                        p("Bg6", "Tuck the bishop away before e4 hits it with tempo."),
+                        p("e4", "White builds a broad pawn center."),
+                        p("Nbd7", "Develop cleanly and prepare ...c5 or ...Qa5."),
+                        p("Bd3", "White protects e4 and clears the c-file."),
+                        p("Bh5", "Pin f3 to challenge White's central control!")
+                    ),
+                    strategicPlans = listOf(
+                        "Prepare the freeing ...c5 or ...e5 central break to challenge White's pawn duo.",
+                        "Keep control over the b4 outpost—White's a4 push left b4 permanently weak.",
+                        "Place rooks on c8 and e8 to contest every open central file."
+                    )
+                ),
+                OpeningLesson(
+                    id = "op_semi_slav_meran",
+                    familyId = "fam_qga_slav",
+                    eco = "D47",
+                    name = "Slav Defense",
+                    variation = "Semi-Slav Meran Variation",
+                    category = OpeningCategory.CLOSED_1D4,
+                    side = PieceColor.BLACK,
+                    difficulty = OpeningDifficulty.ADVANCED,
+                    lineType = OpeningLineType.MAINLINE,
+                    summary = "Build a rock-solid triangle with ...c6 and ...e6, then explode on the queenside with ...dxc4, ...b5, and ...c5!",
+                    moves = listOf(
+                        p("d4", "White claims the center."),
+                        p("d5", "Reply symmetrically."),
+                        p("c4", "White plays the Queen's Gambit."),
+                        p("c6", "Slav structure."),
+                        p("Nf3", "White develops."),
+                        p("Nf6", "Develop toward the center."),
+                        p("Nc3", "White adds pressure."),
+                        p("e6", "Enter the hyper-dynamic Semi-Slav triangle."),
+                        p("e3", "White protects c4 quietly."),
+                        p("Nbd7", "Prepare ...dxc4 and ...e5 or ...b5."),
+                        p("Bd3", "White develops to the attacking diagonal."),
+                        p("dxc4", "Wait until Bd3 moves once, then capture to gain a tempo!"),
+                        p("Bxc4", "White recaptures."),
+                        p("b5", "The Meran! Expand with tempo and clear b7 for the c8 bishop!"),
+                        p("Bd3", "White steps back."),
+                        p("Bb7", "Activate the 'problem' bishop straight onto the long diagonal!"),
+                        p("O-O", "White castles."),
+                        p("a6", "Support ...c5 and guard b5."),
+                        p("e4", "White strikes centrally."),
+                        p("c5", "Counter-strike the center immediately!"),
+                        p("d5", "White pushes past to start a wild tactical battle."),
+                        p("c4", "Gain a tempo on the d3 bishop and seize a dangerous queenside majority!")
+                    ),
+                    strategicPlans = listOf(
+                        "Develop ...Bc5 or ...Qc7 and ...O-O while keeping the b7 bishop firing down the diagonal.",
+                        "Use your mobile queenside pawn majority (...b4, ...c3) to create counterplay.",
+                        "Watch for ...exd5 exd5 ...Nxd5 or ...Nc5 leaps whenever White's center loosens."
+                    )
+                ),
+                OpeningLesson(
+                    id = "op_slav_exchange",
+                    familyId = "fam_qga_slav",
+                    eco = "D13",
+                    name = "Slav Defense",
+                    variation = "Exchange Pressure Line",
+                    category = OpeningCategory.CLOSED_1D4,
+                    side = PieceColor.WHITE,
+                    difficulty = OpeningDifficulty.BEGINNER,
+                    lineType = OpeningLineType.SIDELINE,
+                    summary = "Open the c-file cleanly and use active piece pressure (Bf4, Bb5, Qa4) to punish passive symmetry.",
+                    moves = listOf(
+                        p("d4", "Occupy the center."),
+                        p("d5", "Black mirrors."),
+                        p("c4", "Offer the gambit."),
+                        p("c6", "Black plays the Slav."),
+                        p("cxd5", "Open the c-file right away."),
+                        p("cxd5", "Black recaptures symmetrically."),
+                        p("Nc3", "Develop cleanly."),
+                        p("Nf6", "Black develops."),
+                        p("Bf4", "Seize the h2–b8 diagonal targeting c7."),
+                        p("Nc6", "Black mirrors development."),
+                        p("e3", "Bolster d4 and open the f1 bishop."),
+                        p("Bf5", "Black copies White's bishop placement."),
+                        p("Nf3", "Develop smoothly."),
+                        p("e6", "Black prepares ...Bb4 or ...Bd6."),
+                        p("Bb5", "Break the symmetry! Pin c6 and threaten Ne5!"),
+                        p("Nd7", "Black stops Ne5 and guards c5."),
+                        p("Qa4", "Pile immediate pressure onto the pinned c6 knight and a7 pawn!"),
+                        p("Qb6", "Black defends c6 and b7 actively.")
+                    ),
+                    strategicPlans = listOf(
+                        "Castle kingside, place rooks on c1, and pile heavy pieces onto Black's vulnerable c6 square.",
+                        "Look for Ne5 or O-O + Rfc1 to exploit the open c-file faster than Black.",
+                        "Keep your dark-squared bishop active on the h2–b8 diagonal restricting Black's castling."
+                    )
+                )
+            )
+        ),
+
+        // 10. LONDON SYSTEM & d4 SIDELINES
+        OpeningFamilyGroup(
+            id = "fam_london",
+            name = "London System & d4 Sidelines",
+            ecoRange = "D00–D05",
+            category = OpeningCategory.CLOSED_1D4,
+            tagline = "Dependable pyramid harmony, the explosive Jobava London, and practical anti-theory weapons.",
+            variations = listOf(
+                OpeningLesson(
+                    id = "op_london_system",
+                    familyId = "fam_london",
+                    eco = "D02",
+                    name = "London System",
+                    variation = "Classical Pyramid Mainline",
+                    category = OpeningCategory.CLOSED_1D4,
+                    side = PieceColor.WHITE,
+                    difficulty = OpeningDifficulty.BEGINNER,
+                    lineType = OpeningLineType.MAINLINE,
+                    summary = "Build the unbreakable c3–d4–e3 pawn pyramid, plant a knight on e5, and unleash a kingside attack.",
+                    moves = listOf(
+                        p("d4", "Claim central space."),
+                        p("d5", "Black replies symmetrically."),
+                        p("Bf4", "Activate the dark-squared bishop before locking it in with e3."),
+                        p("Nf6", "Black develops toward the center."),
+                        p("e3", "Build the first half of the London pawn triangle."),
+                        p("e6", "Black prepares ...Bd6 and ...c5."),
+                        p("Nf3", "Control e5 cleanly."),
+                        p("c5", "Black challenges d4."),
+                        p("c3", "Complete the rock-solid c3–d4–e3 pyramid!"),
+                        p("Nc6", "Black adds pressure to d4."),
+                        p("Nbd2", "Reinforce e4 and c4 without blocking the c-pawn."),
+                        p("Bd6", "Black challenges White's prized London bishop."),
+                        p("Bg3", "Step back—if ...Bxg3, hxg3 opens the h-file for White's rook!"),
+                        p("O-O", "Black castles kingside."),
+                        p("Bd3", "Point directly at h7 and reinforce e4."),
+                        p("b6", "Black prepares ...Bb7 to challenge e4."),
+                        p("Ne5", "Occupy the dream London outpost on e5!"),
+                        p("Bb7", "Black finishes queenside development."),
+                        p("f4", "Cement the e5 knight like concrete and launch a kingside storm!"),
+                        p("Ne7", "Black reroutes toward f5 to fight for control.")
+                    ),
+                    strategicPlans = listOf(
+                        "Swing Qf3–Qh3, castle kingside (or push g4!), and build a crushing attack against h7.",
+                        "Keep your knight anchored on e5—recapture with f4xe5 if traded to drive f6 away.",
+                        "Avoid passively trading light-squared pieces before your kingside attack lands."
+                    )
+                ),
+                OpeningLesson(
+                    id = "op_london_jobava",
+                    familyId = "fam_london",
+                    eco = "D00",
+                    name = "London System",
+                    variation = "Jobava London Attack",
+                    category = OpeningCategory.GAMBIT,
+                    side = PieceColor.WHITE,
+                    difficulty = OpeningDifficulty.INTERMEDIATE,
+                    lineType = OpeningLineType.TRAP,
+                    summary = "Hyper-aggressive modern London with 2.Nc3 threatening Nb5 and launching a ferocious g4–h4 storm!",
+                    moves = listOf(
+                        p("d4", "Claim the center."),
+                        p("d5", "Black mirrors."),
+                        p("Nc3", "The Jobava London! Threaten Bf4 and Nb5 targeting c7!"),
+                        p("Nf6", "Black develops naturally."),
+                        p("Bf4", "Eye c7 immediately—Nb5 is already in the air!"),
+                        p("a6", "Black spends a tempo stopping Nb5."),
+                        p("e3", "Support d4 and free the f1 bishop."),
+                        p("e6", "Black prepares ...c5."),
+                        p("g4", "Unleash the trademark Jobava kingside pawn storm!"),
+                        p("c5", "Black counterattacks in the center."),
+                        p("g5", "Kick the f6 knight immediately!"),
+                        p("Nfd7", "Black's knight retreats awkwardly."),
+                        p("Nf3", "Develop toward the center."),
+                        p("Nc6", "Black pressures d4."),
+                        p("Qd2", "Clear the back rank for O-O-O!"),
+                        p("b5", "Black races on the queenside."),
+                        p("O-O-O", "Castle queenside into an all-out opposite-wing attack!"),
+                        p("Bb7", "Black prepares ...Qa5 and ...b4.")
+                    ),
+                    strategicPlans = listOf(
+                        "Push h4–h5–g6 or e4 to crack open Black's kingside before Black's queenside attack arrives.",
+                        "Keep the c3 knight ready to leap to e2–f4 or a4 depending on Black's pawn structure.",
+                        "Bring the f1 bishop to h3 or g2 to support central breakthroughs."
+                    )
+                ),
+                OpeningLesson(
+                    id = "op_london_vs_kid",
+                    familyId = "fam_london",
+                    eco = "A48",
+                    name = "London System",
+                    variation = "London vs King's Indian Setup",
+                    category = OpeningCategory.CLOSED_1D4,
+                    side = PieceColor.WHITE,
+                    difficulty = OpeningDifficulty.BEGINNER,
+                    lineType = OpeningLineType.SIDELINE,
+                    summary = "Calm, methodical setup neutralizing Black's ...Bg7 fianchetto with h3, Bh2, and timely e4 breaks.",
+                    moves = listOf(
+                        p("d4", "Claim central space."),
+                        p("Nf6", "Black avoids early commitment."),
+                        p("Bf4", "Develop the dark-squared bishop smoothly."),
+                        p("g6", "Black chooses a King's Indian fianchetto."),
+                        p("e3", "Solidify d4 and open the f1 bishop."),
+                        p("Bg7", "Black fianchettoes."),
+                        p("Nf3", "Develop and guard d4/e5."),
+                        p("O-O", "Black castles."),
+                        p("Be2", "Calm square guarding against ...Bg4 pins."),
+                        p("d6", "Black prepares ...c5 or ...Nbd7–e5."),
+                        p("h3", "Give the f4 bishop a cozy hideout on h2 against ...Nh5!"),
+                        p("c5", "Black challenges d4."),
+                        p("c3", "Complete the unbreakable c3–d4–e3 chain."),
+                        p("b6", "Black prepares ...Bb7."),
+                        p("O-O", "Castle safely."),
+                        p("Bb7", "Black develops the second bishop."),
+                        p("Nbd2", "Support e4 and c4."),
+                        p("Nbd7", "Black completes harmonious development.")
+                    ),
+                    strategicPlans = listOf(
+                        "Tuck the bishop to h2 if attacked, then push a4 and e4 to gain a commanding central presence.",
+                        "Keep the c3–d4–e3 structure intact so Black's g7 bishop bites on granite.",
+                        "Swing Re1 and Qc2 to control the e4 square cleanly."
+                    )
+                ),
+                OpeningLesson(
+                    id = "op_trompowsky_attack",
+                    familyId = "fam_london",
+                    eco = "A45",
+                    name = "Trompowsky Attack",
+                    variation = "Classical 2.Bg5 Ne4",
+                    category = OpeningCategory.CLOSED_1D4,
+                    side = PieceColor.WHITE,
+                    difficulty = OpeningDifficulty.INTERMEDIATE,
+                    lineType = OpeningLineType.SIDELINE,
+                    summary = "Sidestep all Indian defenses on move 2 with 2.Bg5, dragging Black straight into unfamiliar asymmetrical fights.",
+                    moves = listOf(
+                        p("d4", "Claim central territory."),
+                        p("Nf6", "Black develops."),
+                        p("Bg5", "The Trompowsky! Threaten Bxf6 to fracture Black's kingside."),
+                        p("Ne4", "Black's principled reply kicking the bishop."),
+                        p("Bf4", "Retreat to a dominant diagonal eyeing c7."),
+                        p("d5", "Black seizes central space."),
+                        p("e3", "Reinforce d4 and open the f1 bishop."),
+                        p("c5", "Black counterattacks the center."),
+                        p("Bd3", "Challenge the advanced e4 knight immediately."),
+                        p("Qb6", "Black counter-hits b2!"),
+                        p("Bxe4", "Trade the active knight cleanly."),
+                        p("dxe4", "Black recaptures, attacking b2 again."),
+                        p("Nc3", "Ignore b2—counterattack e4 and threaten Nd5!"),
+                        p("cxd4", "Black opens the center."),
+                        p("exd4", "Keep a strong central pawn while threatening Nge2 and O-O."),
+                        p("Bf5", "Black develops and defends e4."),
+                        p("Nge2", "Develop smoothly and prepare O-O and Ng3."),
+                        p("e6", "Black prepares ...Be7 and ...O-O in an unbalanced battle.")
+                    ),
+                    strategicPlans = listOf(
+                        "Castle kingside, jump Ng3 to hit the f5 bishop and e4 pawn, and pressure the c-file.",
+                        "Exploit Black's isolated e4 pawn as a long-term target in both middlegame and endgame.",
+                        "Watch for d5 central thrusts whenever Black's pieces drift offside."
+                    )
+                )
+            )
+        ),
+
+        // 11. CATALAN OPENING
+        OpeningFamilyGroup(
+            id = "fam_catalan",
+            name = "Catalan Opening",
+            ecoRange = "E00–E09",
+            category = OpeningCategory.CLOSED_1D4,
+            tagline = "World Championship positional squeeze powered by the relentless g2 Catalan bishop.",
+            variations = listOf(
+                OpeningLesson(
+                    id = "op_catalan_opening",
+                    familyId = "fam_catalan",
+                    eco = "E04",
+                    name = "Catalan Opening",
+                    variation = "Open Catalan Mainline",
+                    category = OpeningCategory.CLOSED_1D4,
+                    side = PieceColor.WHITE,
+                    difficulty = OpeningDifficulty.ADVANCED,
+                    lineType = OpeningLineType.MAINLINE,
+                    summary = "Sacrifice the c4 pawn temporarily to unleash the monster g2 bishop across the entire queenside.",
+                    moves = listOf(
+                        p("d4", "Claim central space."),
+                        p("Nf6", "Black develops."),
+                        p("c4", "Expand on the queenside."),
+                        p("e6", "Black prepares ...d5."),
+                        p("g3", "Initiate the Catalan fianchetto!"),
+                        p("d5", "Black stakes the center."),
+                        p("Bg2", "Aim the Catalan bishop straight through d5 and b7."),
+                        p("dxc4", "Black enters the Open Catalan."),
+                        p("Nf3", "Develop smoothly—regaining c4 is easy."),
+                        p("Be7", "Black prepares castling."),
+                        p("O-O", "Castle quickly."),
+                        p("O-O", "Black castles."),
+                        p("Qc2", "Attack c4 directly while preparing Rd1."),
+                        p("a6", "Black prepares ...b5 to gain queenside space."),
+                        p("Qxc4", "Recapture cleanly with full central harmony."),
+                        p("b5", "Black drives the queen back and opens b7."),
+                        p("Qc2", "Retreat calmly, keeping the c-file and e4 under control."),
+                        p("Bb7", "Black challenges the long diagonal."),
+                        p("Bd2", "Modern Grandmaster finesse—prepare Ba5 hitting c7!"),
+                        p("Be4", "Black kicks the queen to disrupt White's setup."),
+                        p("Qc1", "Sidestep cleanly while still eyeing c7 and the queenside."),
+                        p("Bb7", "Black steps back to guard the weakened c-file.")
+                    ),
+                    strategicPlans = listOf(
+                        "Place a rook on c1, jump Bf4 or Ba5 to hammer c7, and keep the g2 bishop unopposed.",
+                        "Use a4 to shatter Black's queenside pawns if Black tries to sit passively.",
+                        "Dominate the c5 outpost with knights and rooks for a classic Catalan endgame squeeze."
+                    )
+                ),
+                OpeningLesson(
+                    id = "op_catalan_closed",
+                    familyId = "fam_catalan",
+                    eco = "E06",
+                    name = "Catalan Opening",
+                    variation = "Open Catalan a4 Squeeze",
+                    category = OpeningCategory.CLOSED_1D4,
+                    side = PieceColor.WHITE,
+                    difficulty = OpeningDifficulty.ADVANCED,
+                    lineType = OpeningLineType.MAINLINE,
+                    summary = "Clamp down on ...b5 with 8.a4 to freeze Black's queenside and dominate the dark squares.",
+                    moves = listOf(
+                        p("d4", "Claim the center."),
+                        p("Nf6", "Black develops."),
+                        p("c4", "Expand centrally."),
+                        p("e6", "Black prepares ...d5."),
+                        p("g3", "Fianchetto the light-squared bishop."),
+                        p("d5", "Black claims the center."),
+                        p("Bg2", "Seize the h1–a8 diagonal."),
+                        p("Be7", "Black develops calmly."),
+                        p("Nf3", "Control e5 and d4."),
+                        p("O-O", "Black castles."),
+                        p("O-O", "Castle safely."),
+                        p("dxc4", "Black releases tension on c4."),
+                        p("Qc2", "Eye c4 immediately."),
+                        p("a6", "Black threatens ...b5."),
+                        p("a4", "Stop ...b5 cold before recapturing on c4!"),
+                        p("Bd7", "Black reroutes the light-squared bishop to c6."),
+                        p("Qxc4", "Regain the pawn with total queenside control."),
+                        p("Bc6", "Black contests the long diagonal."),
+                        p("Bg5", "Develop with tempo eyeing f6 and c1."),
+                        p("Bd5", "Black centralizes the bishop to trade or kick the queen.")
+                    ),
+                    strategicPlans = listOf(
+                        "Tuck the queen to d3, bring Nc3 and Rfd1, and prepare a powerful e4 central expansion.",
+                        "Keep Black's queenside pawns (a6, b7) fixed as targets along the a- and c-files.",
+                        "Trade dark-squared bishops on f6 only when your central pawns can march forward."
+                    )
+                ),
+                OpeningLesson(
+                    id = "op_catalan_solid",
+                    familyId = "fam_catalan",
+                    eco = "E06",
+                    name = "Catalan Opening",
+                    variation = "Closed 6...c6 System",
+                    category = OpeningCategory.CLOSED_1D4,
+                    side = PieceColor.WHITE,
+                    difficulty = OpeningDifficulty.INTERMEDIATE,
+                    lineType = OpeningLineType.SIDELINE,
+                    summary = "Meet Black's sturdy ...c6 wall by seizing the full center with Nbd2 and e4.",
+                    moves = listOf(
+                        p("d4", "Claim the center."),
+                        p("d5", "Black replies symmetrically."),
+                        p("c4", "Offer the Queen's Gambit."),
+                        p("e6", "Black declines."),
+                        p("Nf3", "Develop smoothly."),
+                        p("Nf6", "Black develops."),
+                        p("g3", "Switch into the Catalan."),
+                        p("Be7", "Black prepares castling."),
+                        p("Bg2", "Fianchetto onto the long diagonal."),
+                        p("O-O", "Black castles."),
+                        p("O-O", "Castle safely."),
+                        p("c6", "Black builds a solid Slav-like fortress."),
+                        p("Qc2", "Support e4 and overprotect c4."),
+                        p("b6", "Black prepares ...Bb7."),
+                        p("Nbd2", "Prepare e4 cleanly without blocking the g2 bishop."),
+                        p("Bb7", "Black fianchettoes on the queenside."),
+                        p("e4", "Seize full central space while Black's pieces are passive!"),
+                        p("Na6", "Black tries to counterattack White's center with ...c5.")
+                    ),
+                    strategicPlans = listOf(
+                        "Put Re1 on the e-file, advance e5 if Black allows it, and squeeze Black's cramped pieces.",
+                        "Meet ...c5 with a3 and cxd5 exd5 to keep your pieces more harmonious.",
+                        "Exploit the open diagonals for your g2 bishop and queen."
+                    )
+                )
+            )
+        )
+    )
+}

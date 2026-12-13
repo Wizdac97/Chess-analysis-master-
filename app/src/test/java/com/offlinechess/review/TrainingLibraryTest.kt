@@ -2,37 +2,61 @@ package com.offlinechess.review
 
 import com.offlinechess.review.chess.ChessPosition
 import com.offlinechess.review.chess.GameStatus
+import com.offlinechess.review.training.OpeningLineType
 import com.offlinechess.review.training.OpeningsLibrary
 import com.offlinechess.review.training.PuzzleEloTier
 import com.offlinechess.review.training.PuzzleTheme
 import com.offlinechess.review.training.PuzzlesLibrary
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TrainingLibraryTest {
 
     @Test
-    fun allOpeningsHaveUniqueIdsAnd100PercentLegalMoves() {
+    fun allOpeningsHaveUniqueIdsDeepLinesStrategicPlansAnd100PercentLegalMoves() {
+        val families = OpeningsLibrary.families
         val openings = OpeningsLibrary.all
-        assertTrue("Expected at least 30 openings, found ${openings.size}", openings.size >= 30)
+        assertTrue("Expected at least 15 opening families, found ${families.size}", families.size >= 15)
+        assertTrue("Expected at least 60 opening variations, found ${openings.size}", openings.size >= 60)
+        assertEquals("Duplicate family IDs found", families.size, families.map { it.id }.toSet().size)
         assertEquals("Duplicate opening IDs found", openings.size, openings.map { it.id }.toSet().size)
 
-        for (opening in openings) {
-            assertTrue("Opening ${opening.id} should have at least 6 plies", opening.moves.size >= 6)
-            var pos = ChessPosition.initial()
-            for ((idx, ply) in opening.moves.withIndex()) {
-                val move = pos.sanToMove(ply.san)
-                assertNotNull(
-                    "Illegal move '${ply.san}' at ply ${idx + 1} in opening '${opening.fullTitle}' (${opening.id})",
-                    move
-                )
-                assertTrue("Tip should not be blank in ${opening.id} ply ${idx + 1}", ply.tip.isNotBlank())
-                pos = pos.applyMove(move!!)
+        val errors = mutableListOf<String>()
+        for (family in families) {
+            if (family.variations.size < 3) {
+                errors += "Family ${family.id} has fewer than 3 variations (${family.variations.size})"
+            }
+            for (opening in family.variations) {
+                if (opening.familyId != family.id) {
+                    errors += "Opening ${opening.id} familyId='${opening.familyId}' != '${family.id}'"
+                }
+                val minPlies = when (opening.lineType) {
+                    OpeningLineType.MAINLINE -> 18
+                    OpeningLineType.SIDELINE -> 16
+                    OpeningLineType.TRAP -> 14
+                }
+                if (opening.moves.size < minPlies) {
+                    errors += "Opening ${opening.id} (${opening.lineType}) has only ${opening.moves.size} plies (expected >= $minPlies)"
+                }
+                if (opening.strategicPlans.size < 3 || opening.strategicPlans.any { it.isBlank() }) {
+                    errors += "Opening ${opening.id} must have at least 3 non-blank strategic plans"
+                }
+                var pos = ChessPosition.initial()
+                for ((idx, ply) in opening.moves.withIndex()) {
+                    val move = pos.sanToMove(ply.san)
+                    if (move == null) {
+                        errors += "Illegal move '${ply.san}' at ply ${idx + 1} in '${opening.fullTitle}' (${opening.id}, pos=${pos.toFen()})"
+                        break
+                    }
+                    if (ply.tip.isBlank()) {
+                        errors += "Blank tip at ply ${idx + 1} in ${opening.id}"
+                    }
+                    pos = pos.applyMove(move)
+                }
             }
         }
+        assertTrue("Opening validation errors (${errors.size}):\n${errors.joinToString("\n")}", errors.isEmpty())
     }
 
     @Test

@@ -17,9 +17,19 @@ data class OpeningTrainerSession(
     val feedbackMessage: String = opening.summary,
     val isWrongFeedback: Boolean = false,
     val isCompleted: Boolean = false,
-    val mistakeCount: Int = 0
+    val mistakeCount: Int = 0,
+    val familyName: String? = null,
+    val familyQueue: List<OpeningLesson> = emptyList(),
+    val familyQueueIndex: Int = 0
 ) {
     val totalPlies: Int get() = opening.moves.size
+
+    val isFamilyMode: Boolean get() = familyQueue.size > 1
+
+    val hasNextInFamily: Boolean get() = isFamilyMode && familyQueueIndex + 1 < familyQueue.size
+
+    val familyProgressLabel: String?
+        get() = if (isFamilyMode) "Line ${familyQueueIndex + 1}/${familyQueue.size}" else null
 
     val expectedMove: ChessMove?
         get() = if (isCompleted || currentPly >= opening.moves.size) {

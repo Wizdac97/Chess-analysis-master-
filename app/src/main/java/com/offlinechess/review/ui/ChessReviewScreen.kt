@@ -576,6 +576,7 @@ fun ChessReviewScreen(
         OpeningsBrowserDialog(
             progress = state.trainingProgress,
             onSelectTrain = { viewModel.startOpeningTrainer(it) },
+            onSelectTrainFamily = { viewModel.startOpeningFamilyTrainer(it) },
             onSelectAnalyze = { viewModel.analyzeOpeningInStockfish(it) },
             onDismiss = { showOpeningsDialog = false }
         )
