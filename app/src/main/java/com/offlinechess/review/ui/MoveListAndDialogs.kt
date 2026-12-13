@@ -60,8 +60,6 @@ import com.offlinechess.review.engine.EngineAvailability
 import com.offlinechess.review.engine.EngineConfig
 import com.offlinechess.review.pgn.ParsedPgnGame
 import com.offlinechess.review.pgn.PgnMoveNode
-import com.offlinechess.review.pgn.SampleGames
-import com.offlinechess.review.pgn.SamplePgnEntry
 import com.offlinechess.review.pgn.SavedGameEntry
 import com.offlinechess.review.pgn.SavedGameSource
 import java.text.SimpleDateFormat
@@ -249,7 +247,6 @@ fun GamesMenuDialog(
     onOpenImageScan: () -> Unit,
     onOpenSavedGames: () -> Unit,
     onSaveCurrentGame: () -> Unit,
-    onOpenSamples: () -> Unit,
     onOpenOpenings: () -> Unit,
     onOpenPuzzles: () -> Unit,
     onNewBoard: () -> Unit,
@@ -262,6 +259,8 @@ fun GamesMenuDialog(
     isAutoPlaying: Boolean,
     hasMoves: Boolean,
     savedGamesCount: Int,
+    openingsCount: Int,
+    puzzlesCount: Int,
     canSaveCurrent: Boolean,
     isCurrentSaved: Boolean,
     connectedOnlineCount: Int = 0
@@ -400,19 +399,6 @@ fun GamesMenuDialog(
                         )
                     }
                 }
-                TactileBevelButton(
-                    onClick = {
-                        onDismiss()
-                        onOpenSamples()
-                    },
-                    isPrimary = false,
-                    height = 42.dp,
-                    bevelDepth = 2.dp,
-                    borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderSubtle),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Browse Sample Classic Games", color = ChessDesignTokens.SecondaryButtonText, fontWeight = FontWeight.SemiBold)
-                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -423,7 +409,7 @@ fun GamesMenuDialog(
                             onOpenOpenings()
                         },
                         isPrimary = false,
-                        height = 42.dp,
+                        height = 44.dp,
                         bevelDepth = 2.dp,
                         borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderGold),
                         modifier = Modifier.weight(1f)
@@ -436,19 +422,19 @@ fun GamesMenuDialog(
                                 text = "Openings",
                                 color = ChessDesignTokens.TextPrimary,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp
+                                fontSize = 13.sp
                             )
                             Surface(
                                 color = ChessDesignTokens.AccentGreen.copy(alpha = 0.22f),
-                                shape = RoundedCornerShape(8.dp)
+                                shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text(
-                                    text = "2",
+                                    text = openingsCount.toString(),
                                     color = ChessDesignTokens.AccentGreenHighlight,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
                                     style = ChessDesignTokens.TabularStyle,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -459,7 +445,7 @@ fun GamesMenuDialog(
                             onOpenPuzzles()
                         },
                         isPrimary = false,
-                        height = 42.dp,
+                        height = 44.dp,
                         bevelDepth = 2.dp,
                         borderStroke = BorderStroke(1.dp, ChessDesignTokens.BorderGold),
                         modifier = Modifier.weight(1f)
@@ -472,19 +458,19 @@ fun GamesMenuDialog(
                                 text = "Puzzles",
                                 color = ChessDesignTokens.TextPrimary,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp
+                                fontSize = 13.sp
                             )
                             Surface(
                                 color = ChessDesignTokens.AccentGreen.copy(alpha = 0.22f),
-                                shape = RoundedCornerShape(8.dp)
+                                shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text(
-                                    text = "8",
+                                    text = puzzlesCount.toString(),
                                     color = ChessDesignTokens.AccentGreenHighlight,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
                                     style = ChessDesignTokens.TabularStyle,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -722,63 +708,6 @@ fun ImportPgnDialog(
     )
 }
 
-@Composable
-fun SamplesDialog(
-    onDismiss: () -> Unit,
-    onSelectSample: (SamplePgnEntry) -> Unit
-) {
-    val haptics = rememberChessHaptics()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = ChessDesignTokens.SurfaceElevated,
-        titleContentColor = ChessDesignTokens.TextPrimary,
-        shape = ChessDesignTokens.CardShape,
-        title = {
-            Text("Offline Sample Games", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        },
-        text = {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.heightIn(max = 320.dp)
-            ) {
-                items(SampleGames.all) { entry ->
-                    Surface(
-                        color = ChessDesignTokens.SurfaceRecessed,
-                        shape = ChessDesignTokens.ButtonShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, ChessDesignTokens.BorderSubtle, ChessDesignTokens.ButtonShape)
-                            .clickable {
-                                haptics.tap()
-                                onSelectSample(entry)
-                                onDismiss()
-                            }
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text(
-                                text = entry.title,
-                                color = ChessDesignTokens.TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = entry.subtitle,
-                                color = ChessDesignTokens.TextSecondary,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close", color = ChessDesignTokens.AccentGreenHighlight, fontWeight = FontWeight.Bold)
-            }
-        }
-    )
-}
 
 @Composable
 fun MultiGamePickerDialog(

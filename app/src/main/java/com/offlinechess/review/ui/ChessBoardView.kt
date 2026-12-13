@@ -137,7 +137,8 @@ fun ChessBoardView(
     pendingPromotion: Pair<Int, Int>? = null,
     onSelectPromotion: ((PieceType) -> Unit)? = null,
     onDismissPromotion: (() -> Unit)? = null,
-    onIllegalMove: (() -> Unit)? = null
+    onIllegalMove: (() -> Unit)? = null,
+    hintSquare: Int? = null
 ) {
     val haptics = rememberChessHaptics()
     val scope = rememberCoroutineScope()
@@ -694,6 +695,19 @@ fun ChessBoardView(
                             color = selectedColor.copy(alpha = 0.56f),
                             topLeft = topLeft,
                             size = Size(sqSize, sqSize)
+                        )
+                    }
+                    if (sq == hintSquare) {
+                        drawRect(
+                            color = ChessDesignTokens.AccentGold.copy(alpha = 0.34f),
+                            topLeft = topLeft,
+                            size = Size(sqSize, sqSize)
+                        )
+                        drawRect(
+                            color = ChessDesignTokens.AccentGoldHighlight.copy(alpha = 0.92f),
+                            topLeft = topLeft + Offset(sqSize * 0.04f, sqSize * 0.04f),
+                            size = Size(sqSize * 0.92f, sqSize * 0.92f),
+                            style = Stroke(width = sqSize * 0.07f)
                         )
                     }
                     if (sq == checkedKingSq) {

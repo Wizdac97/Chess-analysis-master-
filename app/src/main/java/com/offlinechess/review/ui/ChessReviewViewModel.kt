@@ -38,6 +38,15 @@ import com.offlinechess.review.pgn.PgnSerializer
 import com.offlinechess.review.pgn.SavedGameEntry
 import com.offlinechess.review.pgn.SavedGameSource
 import com.offlinechess.review.pgn.SavedGamesRepository
+import com.offlinechess.review.training.ChessPuzzle
+import com.offlinechess.review.training.OpeningLesson
+import com.offlinechess.review.training.OpeningTrainerSession
+import com.offlinechess.review.training.OpeningsLibrary
+import com.offlinechess.review.training.PuzzleSession
+import com.offlinechess.review.training.PuzzleStatus
+import com.offlinechess.review.training.PuzzlesLibrary
+import com.offlinechess.review.training.TrainingProgress
+import com.offlinechess.review.training.TrainingProgressRepository
 import com.offlinechess.review.vision.BoardCropRegion
 import com.offlinechess.review.vision.BoardRecognizer
 import com.offlinechess.review.vision.FenPositionValidator
@@ -158,7 +167,10 @@ data class ReviewUiState(
     val isSyncingOnline: Boolean = false,
     val syncingPlatform: OnlinePlatform? = null,
     val onlineSyncMessage: String? = null,
-    val onlineSyncError: String? = null
+    val onlineSyncError: String? = null,
+    val trainingProgress: TrainingProgress = TrainingProgress(),
+    val openingTrainerSession: OpeningTrainerSession? = null,
+    val puzzleSession: PuzzleSession? = null
 ) {
     val canSaveCurrentGame: Boolean
         get() = activeGameSource != SavedGameSource.ANALYSIS ||
@@ -248,6 +260,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     private val savedGamesRepository = SavedGamesRepository(
         File(application.applicationContext.filesDir, "saved_games_v1.json")
     )
+    private val trainingProgressRepository = TrainingProgressRepository(application.applicationContext)
     private val onlineChessClient = OnlineChessClient()
 
     // Bounded LRU cache (max 512 FENs) to prevent unbounded RAM growth across sessions
@@ -277,6 +290,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
     private var autoPlayJob: Job? = null
     private var pvDemoJob: Job? = null
     private var onlineSyncJob: Job? = null
+    private var trainingReplyJob: Job? = null
 
     private val _uiState = MutableStateFlow(
         ReviewUiState(
@@ -289,7 +303,8 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
             analysisSpeed = initialAnalysisSpeed,
             engineConfig = initialEngineConfig,
             showEngineLines = initialShowEngineLines,
-            connectedAccounts = initialConnectedAccounts
+            connectedAccounts = initialConnectedAccounts,
+            trainingProgress = trainingProgressRepository.load()
         )
     )
     val uiState: StateFlow<ReviewUiState> = _uiState.asStateFlow()
@@ -744,16 +759,609 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(pendingImportedGames = emptyList()) }
     }
 
-    fun loadSampleGame(pgn: String) {
-        viewModelScope.launch {
-            val parsed = withContext(Dispatchers.Default) { PgnParser.parseFirst(pgn) } ?: return@launch
-            loadParsedGame(
-                game = parsed,
-                autoStartReview = true,
-                source = SavedGameSource.ANALYSIS,
-                savedGameId = null
+    // =========================================================================
+    // INTERACTIVE OPENINGS TRAINER & ELO PUZZLE SOLVER
+    // =========================================================================
+
+    fun startOpeningTrainer(opening: OpeningLesson) {
+        trainingReplyJob?.cancel()
+        stopAutoPlay()
+        stopEngineLineDemo()
+        val session = OpeningTrainerSession(opening = opening)
+        _uiState.update {
+            it.copy(
+                openingTrainerSession = session,
+                puzzleSession = null,
+                showReportScreen = false
             )
         }
+        soundPlayer.play(ChessSoundEffect.GAME_START)
+        scheduleOpeningOpponentReplyIfNeeded()
+    }
+
+    fun closeOpeningTrainer() {
+        trainingReplyJob?.cancel()
+        _uiState.update { it.copy(openingTrainerSession = null) }
+    }
+
+    fun restartOpeningTrainer() {
+        val current = _uiState.value.openingTrainerSession ?: return
+        startOpeningTrainer(current.opening)
+    }
+
+    fun toggleOpeningFlip() {
+        _uiState.update { state ->
+            val session = state.openingTrainerSession ?: return@update state
+            state.copy(openingTrainerSession = session.copy(isFlipped = !session.isFlipped))
+        }
+    }
+
+    fun requestOpeningHint() {
+        _uiState.update { state ->
+            val session = state.openingTrainerSession ?: return@update state
+            if (session.isCompleted || session.isAutoReplying) return@update state
+            val expectedSan = session.opening.moves.getOrNull(session.currentPly)?.san ?: return@update state
+            val nextLevel = (session.hintLevel + 1).coerceAtMost(2)
+            val hintMsg = if (nextLevel == 1) {
+                "Hint: look closely at the highlighted piece."
+            } else {
+                "Hint: play $expectedSan — ${session.opening.moves[session.currentPly].tip}"
+            }
+            state.copy(
+                openingTrainerSession = session.copy(
+                    hintLevel = nextLevel,
+                    feedbackMessage = hintMsg,
+                    isWrongFeedback = false
+                )
+            )
+        }
+    }
+
+    fun revealNextOpeningMove() {
+        val session = _uiState.value.openingTrainerSession ?: return
+        if (session.isCompleted || session.isAutoReplying) return
+        val expected = session.expectedMove ?: return
+        applyOpeningExpectedMove(expected, fromHint = true)
+    }
+
+    fun tryOpeningMove(fromSq: Int, toSq: Int): Boolean {
+        val session = _uiState.value.openingTrainerSession ?: return false
+        if (!session.isUserTurn) return false
+        val matching = session.position.legalMoves().filter { it.from == fromSq && it.to == toSq }
+        if (matching.isEmpty()) {
+            soundPlayer.play(ChessSoundEffect.ILLEGAL_MOVE)
+            return false
+        }
+        if (matching.size > 1 && matching.any { it.promotion != null }) {
+            _uiState.update { it.copy(openingTrainerSession = session.copy(pendingPromotion = fromSq to toSq)) }
+            return true
+        }
+        return submitOpeningMove(matching.first())
+    }
+
+    fun confirmOpeningPromotion(pieceType: PieceType) {
+        val session = _uiState.value.openingTrainerSession ?: return
+        val (from, to) = session.pendingPromotion ?: return
+        val move = session.position.legalMoves().firstOrNull {
+            it.from == from && it.to == to && it.promotion == pieceType
+        } ?: return
+        _uiState.update { it.copy(openingTrainerSession = session.copy(pendingPromotion = null)) }
+        submitOpeningMove(move)
+    }
+
+    fun cancelOpeningPromotion() {
+        _uiState.update { state ->
+            val session = state.openingTrainerSession ?: return@update state
+            state.copy(openingTrainerSession = session.copy(pendingPromotion = null))
+        }
+    }
+
+    private fun submitOpeningMove(move: ChessMove): Boolean {
+        val session = _uiState.value.openingTrainerSession ?: return false
+        val expected = session.expectedMove ?: return false
+        return if (move.from == expected.from && move.to == expected.to && move.promotion == expected.promotion) {
+            applyOpeningExpectedMove(expected, fromHint = false)
+            true
+        } else {
+            soundPlayer.play(ChessSoundEffect.ILLEGAL_MOVE)
+            val attemptedSan = session.position.moveToSan(move)
+            _uiState.update {
+                it.copy(
+                    openingTrainerSession = session.copy(
+                        feedbackMessage = "$attemptedSan isn't the book move here — try again or tap Hint.",
+                        isWrongFeedback = true,
+                        mistakeCount = session.mistakeCount + 1
+                    )
+                )
+            }
+            false
+        }
+    }
+
+    private fun applyOpeningExpectedMove(move: ChessMove, fromHint: Boolean) {
+        val session = _uiState.value.openingTrainerSession ?: return
+        val posBefore = session.position
+        val posAfter = posBefore.applyMove(move)
+        val statusAfter = posAfter.evaluateGameStatus()
+        soundPlayer.play(resolveSoundEffect(posBefore, move, posAfter, statusAfter))
+
+        val plyData = session.opening.moves[session.currentPly]
+        val nextPly = session.currentPly + 1
+        val finished = nextPly >= session.opening.moves.size
+        val nextProgress = if (finished) {
+            trainingProgressRepository.markOpeningMastered(session.opening.id)
+        } else {
+            _uiState.value.trainingProgress
+        }
+        val msg = when {
+            finished -> "Line mastered! ${plyData.tip}"
+            fromHint -> "Played ${plyData.san}: ${plyData.tip}"
+            else -> "Correct (${plyData.san})! ${plyData.tip}"
+        }
+        _uiState.update {
+            it.copy(
+                trainingProgress = nextProgress,
+                openingTrainerSession = session.copy(
+                    currentPly = nextPly,
+                    position = posAfter,
+                    lastMove = move,
+                    playedMoves = session.playedMoves + move,
+                    hintLevel = 0,
+                    pendingPromotion = null,
+                    isAutoReplying = !finished && posAfter.sideToMove != session.opening.side,
+                    feedbackMessage = msg,
+                    isWrongFeedback = false,
+                    isCompleted = finished
+                )
+            )
+        }
+        if (!finished) {
+            scheduleOpeningOpponentReplyIfNeeded()
+        }
+    }
+
+    private fun scheduleOpeningOpponentReplyIfNeeded() {
+        val session = _uiState.value.openingTrainerSession ?: return
+        if (session.isCompleted || session.currentPly >= session.opening.moves.size) return
+        if (session.position.sideToMove == session.opening.side) return
+
+        trainingReplyJob?.cancel()
+        _uiState.update {
+            it.copy(openingTrainerSession = session.copy(isAutoReplying = true))
+        }
+        trainingReplyJob = viewModelScope.launch {
+            delay(420L)
+            val latest = _uiState.value.openingTrainerSession ?: return@launch
+            if (latest.isCompleted || latest.currentPly >= latest.opening.moves.size) return@launch
+            val oppMove = latest.expectedMove ?: return@launch
+            val oppPly = latest.opening.moves[latest.currentPly]
+            val posBefore = latest.position
+            val posAfter = posBefore.applyMove(oppMove)
+            soundPlayer.play(resolveSoundEffect(posBefore, oppMove, posAfter, posAfter.evaluateGameStatus()))
+            val nextPly = latest.currentPly + 1
+            val finished = nextPly >= latest.opening.moves.size
+            val nextProgress = if (finished) {
+                trainingProgressRepository.markOpeningMastered(latest.opening.id)
+            } else {
+                _uiState.value.trainingProgress
+            }
+            _uiState.update {
+                it.copy(
+                    trainingProgress = nextProgress,
+                    openingTrainerSession = latest.copy(
+                        currentPly = nextPly,
+                        position = posAfter,
+                        lastMove = oppMove,
+                        playedMoves = latest.playedMoves + oppMove,
+                        hintLevel = 0,
+                        isAutoReplying = false,
+                        feedbackMessage = if (finished) {
+                            "Opening complete! ${oppPly.tip}"
+                        } else {
+                            "Opponent played ${oppPly.san}. ${oppPly.tip}"
+                        },
+                        isWrongFeedback = false,
+                        isCompleted = finished
+                    )
+                )
+            }
+        }
+    }
+
+    fun nextOpeningInTrainer() {
+        val current = _uiState.value.openingTrainerSession ?: return
+        val list = OpeningsLibrary.all
+        val idx = list.indexOfFirst { it.id == current.opening.id }
+        val next = list[(idx + 1) % list.size]
+        startOpeningTrainer(next)
+    }
+
+    fun analyzeOpeningInStockfish(opening: OpeningLesson, jumpToPly: Int? = null) {
+        trainingReplyJob?.cancel()
+        _uiState.update { it.copy(openingTrainerSession = null, puzzleSession = null) }
+        val nodes = buildMoveNodesFromSan(
+            initialFen = ChessPosition.INITIAL_FEN,
+            sanList = opening.moves.map { it.san }
+        )
+        val parsed = ParsedPgnGame(
+            tags = mapOf(
+                "Event" to opening.fullTitle,
+                "White" to if (opening.side == PieceColor.WHITE) "Repertoire (White)" else "Opponent",
+                "Black" to if (opening.side == PieceColor.BLACK) "Repertoire (Black)" else "Opponent",
+                "ECO" to opening.eco,
+                "Opening" to opening.fullTitle,
+                "Result" to "*"
+            ),
+            initialFen = ChessPosition.INITIAL_FEN,
+            mainline = nodes,
+            result = "*"
+        )
+        loadParsedGame(
+            game = parsed,
+            autoStartReview = false,
+            source = SavedGameSource.ANALYSIS,
+            savedGameId = null,
+            overrideFlipped = opening.side == PieceColor.BLACK
+        )
+        val targetPly = (jumpToPly ?: nodes.size).coerceIn(0, nodes.size)
+        if (targetPly > 0) {
+            jumpToPly(targetPly, playAudio = false)
+        }
+    }
+
+    fun startPuzzle(puzzle: ChessPuzzle) {
+        trainingReplyJob?.cancel()
+        stopAutoPlay()
+        stopEngineLineDemo()
+        val session = PuzzleSession(puzzle = puzzle)
+        _uiState.update {
+            it.copy(
+                puzzleSession = session,
+                openingTrainerSession = null,
+                showReportScreen = false
+            )
+        }
+        soundPlayer.play(ChessSoundEffect.GAME_START)
+    }
+
+    fun startNextUnsolvedPuzzle() {
+        val currentId = _uiState.value.puzzleSession?.puzzle?.id
+        val next = PuzzlesLibrary.nextUnsolved(
+            solvedIds = _uiState.value.trainingProgress.solvedPuzzleIds,
+            afterId = currentId
+        ) ?: return
+        startPuzzle(next)
+    }
+
+    fun startNextPuzzleByElo() {
+        val currentId = _uiState.value.puzzleSession?.puzzle?.id
+        val next = if (currentId != null) {
+            PuzzlesLibrary.nextAfter(currentId)
+        } else {
+            PuzzlesLibrary.all.firstOrNull()
+        } ?: return
+        startPuzzle(next)
+    }
+
+    fun closePuzzleSolver() {
+        trainingReplyJob?.cancel()
+        _uiState.update { it.copy(puzzleSession = null) }
+    }
+
+    fun retryActivePuzzle() {
+        val current = _uiState.value.puzzleSession ?: return
+        startPuzzle(current.puzzle)
+    }
+
+    fun togglePuzzleFlip() {
+        _uiState.update { state ->
+            val session = state.puzzleSession ?: return@update state
+            state.copy(puzzleSession = session.copy(isFlipped = !session.isFlipped))
+        }
+    }
+
+    fun requestPuzzleHint() {
+        _uiState.update { state ->
+            val session = state.puzzleSession ?: return@update state
+            if (!session.isUserTurn) return@update state
+            val expectedSan = session.puzzle.solutionSan.getOrNull(session.stepIndex) ?: return@update state
+            val nextLevel = (session.hintLevel + 1).coerceAtMost(2)
+            val msg = if (nextLevel == 1) {
+                "Hint: start with the highlighted piece."
+            } else {
+                "Hint: follow the arrow ($expectedSan)."
+            }
+            state.copy(
+                puzzleSession = session.copy(
+                    hintLevel = nextLevel,
+                    feedbackMessage = msg,
+                    status = PuzzleStatus.IN_PROGRESS
+                )
+            )
+        }
+    }
+
+    fun revealPuzzleSolution() {
+        val session = _uiState.value.puzzleSession ?: return
+        if (session.status == PuzzleStatus.SOLVED || session.status == PuzzleStatus.REVEALED) return
+        trainingReplyJob?.cancel()
+        trainingReplyJob = viewModelScope.launch {
+            _uiState.update { state ->
+                val cur = state.puzzleSession ?: return@update state
+                state.copy(
+                    puzzleSession = cur.copy(
+                        isAutoReplying = true,
+                        hintLevel = 0,
+                        feedbackMessage = "Showing solution: ${cur.puzzle.solutionSan.joinToString(" ")}"
+                    )
+                )
+            }
+            var curSession = _uiState.value.puzzleSession ?: return@launch
+            while (curSession.stepIndex < curSession.puzzle.solutionSan.size) {
+                val mv = curSession.position.sanToMove(curSession.puzzle.solutionSan[curSession.stepIndex]) ?: break
+                val before = curSession.position
+                val after = before.applyMove(mv)
+                soundPlayer.play(resolveSoundEffect(before, mv, after, after.evaluateGameStatus()))
+                curSession = curSession.copy(
+                    stepIndex = curSession.stepIndex + 1,
+                    position = after,
+                    lastMove = mv,
+                    playedMoves = curSession.playedMoves + mv,
+                    pendingPromotion = null
+                )
+                _uiState.update { it.copy(puzzleSession = curSession) }
+                if (curSession.stepIndex < curSession.puzzle.solutionSan.size) {
+                    delay(520L)
+                }
+            }
+            _uiState.update { state ->
+                val latest = state.puzzleSession ?: return@update state
+                state.copy(
+                    puzzleSession = latest.copy(
+                        isAutoReplying = false,
+                        status = PuzzleStatus.REVEALED,
+                        feedbackMessage = "Solution revealed. ${latest.puzzle.explanation}"
+                    )
+                )
+            }
+        }
+    }
+
+    fun tryPuzzleMove(fromSq: Int, toSq: Int): Boolean {
+        val session = _uiState.value.puzzleSession ?: return false
+        if (!session.isUserTurn) return false
+        val matching = session.position.legalMoves().filter { it.from == fromSq && it.to == toSq }
+        if (matching.isEmpty()) {
+            soundPlayer.play(ChessSoundEffect.ILLEGAL_MOVE)
+            return false
+        }
+        if (matching.size > 1 && matching.any { it.promotion != null }) {
+            _uiState.update { it.copy(puzzleSession = session.copy(pendingPromotion = fromSq to toSq)) }
+            return true
+        }
+        return submitPuzzleMove(matching.first())
+    }
+
+    fun confirmPuzzlePromotion(pieceType: PieceType) {
+        val session = _uiState.value.puzzleSession ?: return
+        val (from, to) = session.pendingPromotion ?: return
+        val move = session.position.legalMoves().firstOrNull {
+            it.from == from && it.to == to && it.promotion == pieceType
+        } ?: return
+        _uiState.update { it.copy(puzzleSession = session.copy(pendingPromotion = null)) }
+        submitPuzzleMove(move)
+    }
+
+    fun cancelPuzzlePromotion() {
+        _uiState.update { state ->
+            val session = state.puzzleSession ?: return@update state
+            state.copy(puzzleSession = session.copy(pendingPromotion = null))
+        }
+    }
+
+    private fun submitPuzzleMove(move: ChessMove): Boolean {
+        val session = _uiState.value.puzzleSession ?: return false
+        val expected = session.expectedMove ?: return false
+        val posAfterCandidate = session.position.applyMove(move)
+        val deliversInstantMate = posAfterCandidate.evaluateGameStatus() == GameStatus.CHECKMATE
+        val isExactMatch = move.from == expected.from &&
+            move.to == expected.to &&
+            move.promotion == expected.promotion
+
+        if (!isExactMatch && !deliversInstantMate) {
+            soundPlayer.play(ChessSoundEffect.ILLEGAL_MOVE)
+            val alreadySolved = session.puzzle.id in _uiState.value.trainingProgress.solvedPuzzleIds
+            val nextProgress = if (session.mistakeCount == 0) {
+                trainingProgressRepository.recordPuzzleMistake(session.puzzle.elo, alreadySolved)
+            } else {
+                _uiState.value.trainingProgress
+            }
+            val playedSan = session.position.moveToSan(move)
+            _uiState.update {
+                it.copy(
+                    trainingProgress = nextProgress,
+                    puzzleSession = session.copy(
+                        status = PuzzleStatus.WRONG_MOVE,
+                        mistakeCount = session.mistakeCount + 1,
+                        feedbackMessage = "$playedSan isn't the sharpest continuation — try again or use Hint."
+                    )
+                )
+            }
+            return false
+        }
+
+        val posBefore = session.position
+        val posAfter = posAfterCandidate
+        val statusAfter = posAfter.evaluateGameStatus()
+        soundPlayer.play(resolveSoundEffect(posBefore, move, posAfter, statusAfter))
+
+        val nextStep = if (deliversInstantMate) session.puzzle.solutionSan.size else session.stepIndex + 1
+        val solved = nextStep >= session.puzzle.solutionSan.size
+
+        if (solved) {
+            val prevElo = _uiState.value.trainingProgress.userPuzzleElo
+            val clean = session.mistakeCount == 0 && session.hintLevel < 2
+            val nextProgress = trainingProgressRepository.recordPuzzleSolved(
+                puzzleId = session.puzzle.id,
+                puzzleElo = session.puzzle.elo,
+                cleanFirstTry = clean
+            )
+            val delta = nextProgress.userPuzzleElo - prevElo
+            _uiState.update {
+                it.copy(
+                    trainingProgress = nextProgress,
+                    puzzleSession = session.copy(
+                        stepIndex = nextStep,
+                        position = posAfter,
+                        lastMove = move,
+                        playedMoves = session.playedMoves + move,
+                        hintLevel = 0,
+                        pendingPromotion = null,
+                        isAutoReplying = false,
+                        status = PuzzleStatus.SOLVED,
+                        eloDelta = delta.takeIf { d -> d != 0 },
+                        feedbackMessage = "Solved! ${session.puzzle.explanation}"
+                    )
+                )
+            }
+            return true
+        }
+
+        val playedSan = posBefore.moveToSan(move)
+        _uiState.update {
+            it.copy(
+                puzzleSession = session.copy(
+                    stepIndex = nextStep,
+                    position = posAfter,
+                    lastMove = move,
+                    playedMoves = session.playedMoves + move,
+                    hintLevel = 0,
+                    pendingPromotion = null,
+                    isAutoReplying = true,
+                    status = PuzzleStatus.IN_PROGRESS,
+                    feedbackMessage = "Nice move ($playedSan)! Keep going…"
+                )
+            )
+        }
+
+        trainingReplyJob?.cancel()
+        trainingReplyJob = viewModelScope.launch {
+            delay(400L)
+            val latest = _uiState.value.puzzleSession ?: return@launch
+            if (latest.stepIndex >= latest.puzzle.solutionSan.size) return@launch
+            val oppMove = latest.position.sanToMove(latest.puzzle.solutionSan[latest.stepIndex]) ?: return@launch
+            val oppBefore = latest.position
+            val oppAfter = oppBefore.applyMove(oppMove)
+            soundPlayer.play(resolveSoundEffect(oppBefore, oppMove, oppAfter, oppAfter.evaluateGameStatus()))
+            val oppSan = oppBefore.moveToSan(oppMove)
+            val afterOppStep = latest.stepIndex + 1
+            val completedAfterOpp = afterOppStep >= latest.puzzle.solutionSan.size
+            val finalProgress = if (completedAfterOpp) {
+                trainingProgressRepository.recordPuzzleSolved(
+                    puzzleId = latest.puzzle.id,
+                    puzzleElo = latest.puzzle.elo,
+                    cleanFirstTry = latest.mistakeCount == 0 && latest.hintLevel < 2
+                )
+            } else {
+                _uiState.value.trainingProgress
+            }
+            _uiState.update {
+                it.copy(
+                    trainingProgress = finalProgress,
+                    puzzleSession = latest.copy(
+                        stepIndex = afterOppStep,
+                        position = oppAfter,
+                        lastMove = oppMove,
+                        playedMoves = latest.playedMoves + oppMove,
+                        isAutoReplying = false,
+                        status = if (completedAfterOpp) PuzzleStatus.SOLVED else PuzzleStatus.IN_PROGRESS,
+                        feedbackMessage = if (completedAfterOpp) {
+                            "Solved! ${latest.puzzle.explanation}"
+                        } else {
+                            "Opponent played $oppSan — find the follow-up!"
+                        }
+                    )
+                )
+            }
+        }
+        return true
+    }
+
+    fun analyzePuzzleInStockfish(puzzle: ChessPuzzle, playedMoves: List<ChessMove> = emptyList()) {
+        trainingReplyJob?.cancel()
+        _uiState.update { it.copy(puzzleSession = null, openingTrainerSession = null) }
+        val startPos = ChessPosition.fromFen(puzzle.fen)
+        val nodes = if (playedMoves.isNotEmpty()) {
+            buildMoveNodesFromMoves(puzzle.fen, playedMoves)
+        } else {
+            emptyList()
+        }
+        val parsed = ParsedPgnGame(
+            tags = mapOf(
+                "Event" to "Puzzle (${puzzle.elo} Elo): ${puzzle.title}",
+                "White" to "White",
+                "Black" to "Black",
+                "FEN" to puzzle.fen,
+                "SetUp" to "1",
+                "Result" to "*"
+            ),
+            initialFen = puzzle.fen,
+            mainline = nodes,
+            result = "*"
+        )
+        loadParsedGame(
+            game = parsed,
+            autoStartReview = false,
+            source = SavedGameSource.ANALYSIS,
+            savedGameId = null,
+            overrideFlipped = startPos.sideToMove == PieceColor.BLACK
+        )
+        if (nodes.isNotEmpty()) {
+            jumpToPly(nodes.size, playAudio = false)
+        }
+    }
+
+    private fun buildMoveNodesFromSan(initialFen: String, sanList: List<String>): List<PgnMoveNode> {
+        var pos = ChessPosition.fromFen(initialFen)
+        val nodes = ArrayList<PgnMoveNode>(sanList.size)
+        sanList.forEachIndexed { idx, san ->
+            val mv = pos.sanToMove(san) ?: return nodes
+            val canonicalSan = pos.moveToSan(mv)
+            val next = pos.applyMove(mv)
+            nodes += PgnMoveNode(
+                ply = idx + 1,
+                moveNumber = pos.fullMoveNumber,
+                isWhiteMove = pos.sideToMove == PieceColor.WHITE,
+                san = canonicalSan,
+                uci = mv.toUci(),
+                move = mv,
+                fenBefore = pos.toFen(),
+                fenAfter = next.toFen()
+            )
+            pos = next
+        }
+        return nodes
+    }
+
+    private fun buildMoveNodesFromMoves(initialFen: String, moves: List<ChessMove>): List<PgnMoveNode> {
+        var pos = ChessPosition.fromFen(initialFen)
+        val nodes = ArrayList<PgnMoveNode>(moves.size)
+        moves.forEachIndexed { idx, mv ->
+            val canonicalSan = pos.moveToSan(mv)
+            val next = pos.applyMove(mv)
+            nodes += PgnMoveNode(
+                ply = idx + 1,
+                moveNumber = pos.fullMoveNumber,
+                isWhiteMove = pos.sideToMove == PieceColor.WHITE,
+                san = canonicalSan,
+                uci = mv.toUci(),
+                move = mv,
+                fenBefore = pos.toFen(),
+                fenAfter = next.toFen()
+            )
+            pos = next
+        }
+        return nodes
     }
 
     fun loadTrainingPgn(pgn: String, flipped: Boolean = false, jumpToEnd: Boolean = false) {
@@ -2788,6 +3396,7 @@ class ChessReviewViewModel(application: Application) : AndroidViewModel(applicat
         engineReplyJob?.cancel()
         scanLoadJob?.cancel()
         boardRecognitionJob?.cancel()
+        trainingReplyJob?.cancel()
     }
 
     override fun onCleared() {

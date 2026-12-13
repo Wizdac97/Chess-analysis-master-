@@ -1,0 +1,93 @@
+package com.offlinechess.review.training
+
+import com.offlinechess.review.chess.ChessMove
+import com.offlinechess.review.chess.ChessPosition
+import com.offlinechess.review.chess.PieceColor
+
+data class OpeningTrainerSession(
+    val opening: OpeningLesson,
+    val currentPly: Int = 0,
+    val position: ChessPosition = ChessPosition.initial(),
+    val lastMove: ChessMove? = null,
+    val playedMoves: List<ChessMove> = emptyList(),
+    val isFlipped: Boolean = opening.side == PieceColor.BLACK,
+    val hintLevel: Int = 0,
+    val pendingPromotion: Pair<Int, Int>? = null,
+    val isAutoReplying: Boolean = false,
+    val feedbackMessage: String = opening.summary,
+    val isWrongFeedback: Boolean = false,
+    val isCompleted: Boolean = false,
+    val mistakeCount: Int = 0
+) {
+    val totalPlies: Int get() = opening.moves.size
+
+    val expectedMove: ChessMove?
+        get() = if (isCompleted || currentPly >= opening.moves.size) {
+            null
+        } else {
+            position.sanToMove(opening.moves[currentPly].san)
+        }
+
+    val hintSquare: Int?
+        get() = if (hintLevel == 1 && !isCompleted && !isAutoReplying) expectedMove?.from else null
+
+    val hintArrowUci: String?
+        get() = if (hintLevel >= 2 && !isCompleted && !isAutoReplying) expectedMove?.toUci() else null
+
+    val isUserTurn: Boolean
+        get() = !isCompleted && !isAutoReplying && currentPly < opening.moves.size &&
+            position.sideToMove == opening.side
+}
+
+enum class PuzzleStatus {
+    IN_PROGRESS,
+    WRONG_MOVE,
+    SOLVED,
+    REVEALED
+}
+
+data class PuzzleSession(
+    val puzzle: ChessPuzzle,
+    val stepIndex: Int = 0,
+    val position: ChessPosition = ChessPosition.fromFen(puzzle.fen),
+    val lastMove: ChessMove? = null,
+    val playedMoves: List<ChessMove> = emptyList(),
+    val isFlipped: Boolean = ChessPosition.fromFen(puzzle.fen).sideToMove == PieceColor.BLACK,
+    val hintLevel: Int = 0,
+    val pendingPromotion: Pair<Int, Int>? = null,
+    val isAutoReplying: Boolean = false,
+    val status: PuzzleStatus = PuzzleStatus.IN_PROGRESS,
+    val feedbackMessage: String = defaultPromptFor(ChessPosition.fromFen(puzzle.fen).sideToMove),
+    val mistakeCount: Int = 0,
+    val eloDelta: Int? = null
+) {
+    val totalSteps: Int get() = puzzle.solutionSan.size
+
+    val expectedMove: ChessMove?
+        get() = if (status == PuzzleStatus.SOLVED || status == PuzzleStatus.REVEALED || stepIndex >= puzzle.solutionSan.size) {
+            null
+        } else {
+            position.sanToMove(puzzle.solutionSan[stepIndex])
+        }
+
+    val hintSquare: Int?
+        get() = if (hintLevel == 1 && isUserTurn) expectedMove?.from else null
+
+    val hintArrowUci: String?
+        get() = if (hintLevel >= 2 && isUserTurn) expectedMove?.toUci() else null
+
+    val isUserTurn: Boolean
+        get() = (status == PuzzleStatus.IN_PROGRESS || status == PuzzleStatus.WRONG_MOVE) &&
+            !isAutoReplying &&
+            stepIndex < puzzle.solutionSan.size &&
+            stepIndex % 2 == 0
+
+    companion object {
+        fun defaultPromptFor(side: PieceColor): String =
+            if (side == PieceColor.WHITE) {
+                "White to move — find the winning tactic."
+            } else {
+                "Black to move — find the winning tactic."
+            }
+    }
+}

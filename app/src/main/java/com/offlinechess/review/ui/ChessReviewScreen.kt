@@ -55,6 +55,8 @@ import com.offlinechess.review.chess.GameStatus
 import com.offlinechess.review.chess.Piece
 import com.offlinechess.review.chess.PieceColor
 import com.offlinechess.review.chess.PieceType
+import com.offlinechess.review.training.OpeningsLibrary
+import com.offlinechess.review.training.PuzzlesLibrary
 import com.offlinechess.review.ui.ChessPieceRenderer.drawPiece
 import kotlin.math.cos
 import kotlin.math.sin
@@ -76,13 +78,15 @@ fun ChessReviewScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var showSavedGamesDialog by remember { mutableStateOf(false) }
     var showSaveGameDialog by remember { mutableStateOf(false) }
-    var showSamplesDialog by remember { mutableStateOf(false) }
+    var showOpeningsDialog by remember { mutableStateOf(false) }
+    var showPuzzlesDialog by remember { mutableStateOf(false) }
     var showEngineDialog by remember { mutableStateOf(false) }
     var showAppearanceStudioDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
-    var activeTrainingFeature by remember { mutableStateOf<TrainingFeature?>(null) }
 
     val scanSession = state.boardScanSession
+    val openingSession = state.openingTrainerSession
+    val puzzleSession = state.puzzleSession
     if (scanSession != null) {
         BackHandler {
             if (scanSession.step == BoardScanStep.VERIFYING) {
@@ -110,32 +114,55 @@ fun ChessReviewScreen(
                 )
             }
         )
-    } else if (activeTrainingFeature == TrainingFeature.OPENINGS) {
-        BackHandler { activeTrainingFeature = null }
-        OpeningsScreen(
+    } else if (openingSession != null) {
+        BackHandler { viewModel.closeOpeningTrainer() }
+        OpeningTrainerScreen(
+            session = openingSession,
+            progress = state.trainingProgress,
             boardTheme = state.boardTheme,
             pieceSet = state.pieceSet,
-            onBack = { activeTrainingFeature = null },
-            onOpenGames = { showGamesMenuDialog = true },
-            onOpenSettings = { showEngineDialog = true },
-            onOpenInStockfish = { pgn, flipped ->
-                activeTrainingFeature = null
-                viewModel.loadTrainingPgn(pgn = pgn, flipped = flipped, jumpToEnd = true)
-            }
-        )
-    } else if (activeTrainingFeature == TrainingFeature.PUZZLES) {
-        BackHandler { activeTrainingFeature = null }
-        PuzzlesScreen(
-            boardTheme = state.boardTheme,
-            pieceSet = state.pieceSet,
-            onBack = { activeTrainingFeature = null },
-            onOpenGames = { showGamesMenuDialog = true },
-            onOpenSettings = { showEngineDialog = true },
-            onOpenInStockfish = { pgn, flipped ->
-                activeTrainingFeature = null
-                viewModel.loadTrainingPgn(pgn = pgn, flipped = flipped, jumpToEnd = false)
+            onMoveAttempt = { from, to -> viewModel.tryOpeningMove(from, to) },
+            onSelectPromotion = { viewModel.confirmOpeningPromotion(it) },
+            onDismissPromotion = { viewModel.cancelOpeningPromotion() },
+            onIllegalMove = { viewModel.playIllegalMoveSound() },
+            onHint = { viewModel.requestOpeningHint() },
+            onRevealStep = { viewModel.revealNextOpeningMove() },
+            onRestart = { viewModel.restartOpeningTrainer() },
+            onFlipBoard = { viewModel.toggleOpeningFlip() },
+            onAnalyzeInStockfish = {
+                viewModel.analyzeOpeningInStockfish(
+                    opening = openingSession.opening,
+                    jumpToPly = openingSession.currentPly.takeIf { it > 0 }
+                )
             },
-            onPlayIllegalSound = { viewModel.playIllegalMoveSound() }
+            onNextOpening = { viewModel.nextOpeningInTrainer() },
+            onOpenOpeningsList = { showOpeningsDialog = true },
+            onExit = { viewModel.closeOpeningTrainer() }
+        )
+    } else if (puzzleSession != null) {
+        BackHandler { viewModel.closePuzzleSolver() }
+        PuzzleSolverScreen(
+            session = puzzleSession,
+            progress = state.trainingProgress,
+            boardTheme = state.boardTheme,
+            pieceSet = state.pieceSet,
+            onMoveAttempt = { from, to -> viewModel.tryPuzzleMove(from, to) },
+            onSelectPromotion = { viewModel.confirmPuzzlePromotion(it) },
+            onDismissPromotion = { viewModel.cancelPuzzlePromotion() },
+            onIllegalMove = { viewModel.playIllegalMoveSound() },
+            onHint = { viewModel.requestPuzzleHint() },
+            onRevealSolution = { viewModel.revealPuzzleSolution() },
+            onRetry = { viewModel.retryActivePuzzle() },
+            onFlipBoard = { viewModel.togglePuzzleFlip() },
+            onAnalyzeInStockfish = {
+                viewModel.analyzePuzzleInStockfish(
+                    puzzle = puzzleSession.puzzle,
+                    playedMoves = puzzleSession.playedMoves
+                )
+            },
+            onNextPuzzle = { viewModel.startNextPuzzleByElo() },
+            onOpenPuzzlesList = { showPuzzlesDialog = true },
+            onExit = { viewModel.closePuzzleSolver() }
         )
     } else if (state.showReportScreen) {
         BackHandler { viewModel.closeReportScreen() }
@@ -437,41 +464,18 @@ fun ChessReviewScreen(
         GamesMenuDialog(
             onDismiss = { showGamesMenuDialog = false },
             onOpenOnlineGames = {
-                activeTrainingFeature = null
                 viewModel.clearOnlineSyncMessages()
                 showOnlineAccountsDialog = true
             },
-            onOpenImport = {
-                activeTrainingFeature = null
-                showImportDialog = true
-            },
-            onOpenImageScan = {
-                activeTrainingFeature = null
-                onPickBoardImage()
-            },
-            onOpenSavedGames = {
-                activeTrainingFeature = null
-                showSavedGamesDialog = true
-            },
+            onOpenImport = { showImportDialog = true },
+            onOpenImageScan = onPickBoardImage,
+            onOpenSavedGames = { showSavedGamesDialog = true },
             onSaveCurrentGame = { showSaveGameDialog = true },
-            onOpenSamples = {
-                activeTrainingFeature = null
-                showSamplesDialog = true
-            },
-            onOpenOpenings = { activeTrainingFeature = TrainingFeature.OPENINGS },
-            onOpenPuzzles = { activeTrainingFeature = TrainingFeature.PUZZLES },
-            onNewBoard = {
-                activeTrainingFeature = null
-                viewModel.startNewFreeBoard()
-            },
-            onJumpToStart = {
-                activeTrainingFeature = null
-                viewModel.jumpToStart()
-            },
-            onJumpToEnd = {
-                activeTrainingFeature = null
-                viewModel.jumpToEnd()
-            },
+            onOpenOpenings = { showOpeningsDialog = true },
+            onOpenPuzzles = { showPuzzlesDialog = true },
+            onNewBoard = { viewModel.startNewFreeBoard() },
+            onJumpToStart = { viewModel.jumpToStart() },
+            onJumpToEnd = { viewModel.jumpToEnd() },
             onCopyFen = {
                 val ok = onCopyToClipboard("FEN", viewModel.exportCurrentFen())
                 viewModel.notifyBanner(if (ok) "Copied FEN to clipboard." else "Could not copy FEN.")
@@ -483,13 +487,12 @@ fun ChessReviewScreen(
             onSharePgn = {
                 onShareText("Chess PGN", viewModel.exportCurrentPgn())
             },
-            onToggleAutoPlay = {
-                activeTrainingFeature = null
-                viewModel.toggleAutoPlay()
-            },
+            onToggleAutoPlay = { viewModel.toggleAutoPlay() },
             isAutoPlaying = state.isAutoPlaying,
             hasMoves = state.moves.isNotEmpty(),
             savedGamesCount = state.savedGames.size,
+            openingsCount = OpeningsLibrary.all.size,
+            puzzlesCount = PuzzlesLibrary.all.size,
             canSaveCurrent = state.canSaveCurrentGame,
             isCurrentSaved = state.isCurrentGameSaved,
             connectedOnlineCount = state.connectedAccounts.connectedCount
@@ -569,10 +572,22 @@ fun ChessReviewScreen(
         )
     }
 
-    if (showSamplesDialog) {
-        SamplesDialog(
-            onDismiss = { showSamplesDialog = false },
-            onSelectSample = { viewModel.loadSampleGame(it.pgn) }
+    if (showOpeningsDialog) {
+        OpeningsBrowserDialog(
+            progress = state.trainingProgress,
+            onSelectTrain = { viewModel.startOpeningTrainer(it) },
+            onSelectAnalyze = { viewModel.analyzeOpeningInStockfish(it) },
+            onDismiss = { showOpeningsDialog = false }
+        )
+    }
+
+    if (showPuzzlesDialog) {
+        PuzzlesBrowserDialog(
+            progress = state.trainingProgress,
+            onSelectPuzzle = { viewModel.startPuzzle(it) },
+            onSelectNextUnsolved = { viewModel.startNextUnsolvedPuzzle() },
+            onSelectAnalyzePuzzle = { viewModel.analyzePuzzleInStockfish(it) },
+            onDismiss = { showPuzzlesDialog = false }
         )
     }
 

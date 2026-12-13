@@ -1,7 +1,6 @@
 package com.offlinechess.review
 
 import com.offlinechess.review.pgn.PgnParser
-import com.offlinechess.review.pgn.SampleGames
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -63,13 +62,26 @@ class PgnParserTest {
     }
 
     @Test
-    fun parsesAllBuiltInSampleGamesCleanly() {
-        for (sample in SampleGames.all) {
-            val parsed = PgnParser.parseFirst(sample.pgn)
-            assertNotNull("Failed to parse ${sample.title}", parsed)
-            assertTrue("Expected moves in ${sample.title}", parsed!!.mainline.isNotEmpty())
-            assertTrue("Unexpected warnings in ${sample.title}: ${parsed.warnings}", parsed.warnings.isEmpty())
-        }
+    fun parsesClassicOperaGameCleanly() {
+        val operaPgn = """
+            [Event "Paris Opera"]
+            [Site "Paris FRA"]
+            [Date "1858.??.??"]
+            [White "Paul Morphy"]
+            [Black "Duke Karl / Count Isouard"]
+            [Result "1-0"]
+            [ECO "C41"]
+
+            1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6
+            7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7
+            12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7
+            16. Qb8+ Nxb8 17. Rd8# 1-0
+        """.trimIndent()
+
+        val parsed = PgnParser.parseFirst(operaPgn)
+        assertNotNull("Failed to parse Opera Game", parsed)
+        assertTrue("Expected moves in Opera Game", parsed!!.mainline.isNotEmpty())
+        assertTrue("Unexpected warnings: ${parsed.warnings}", parsed.warnings.isEmpty())
     }
 
     @Test
